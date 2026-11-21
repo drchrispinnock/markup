@@ -1,9 +1,9 @@
 import MarkupCore
 import UIKit
 
-/// Edits one Markdown file: paragraphs, headings and code blocks, with bold,
-/// italic, strikethrough and inline code. Other Markdown is shown as its
-/// source (`FormattedText`).
+/// Edits one Markdown file: paragraphs, headings, bulleted and numbered
+/// lists and code blocks, with bold, italic, strikethrough and inline code.
+/// Other Markdown is shown as its source (`FormattedText`).
 ///
 /// As on the Mac, the text has no markers. Every character of a line carries
 /// its style, and after each edit `normalize(_:)` gives a line the style of
@@ -14,17 +14,24 @@ final class EditorViewController: UIViewController {
     let textView: UITextView
     var storage: NSTextStorage { textView.textStorage }
 
-    /// A style chosen on the empty last line, which has no characters to
-    /// carry it, kept while the caret stays there.
-    var pendingStyle: (location: Int, style: BlockStyle, fence: CodeFence?)?
+    /// A style (or list item) chosen on the empty last line, which has no
+    /// characters to carry it, kept while the caret stays there.
+    var pendingStyle: (location: Int, style: BlockStyle, fence: CodeFence?, list: ListItem?)? {
+        didSet { (textView.layoutManager as? CodeLayoutManager)?.pendingListItem = pendingStyle?.list }
+    }
     /// Set while the editor makes a text change of its own, which the
     /// delegate lets through as is.
     private var isChangingText = false
-    /// The location after a space just typed, which may end a `# `.
+    /// The location after a space just typed, which may end a `# `, `- `
+    /// or `1. `.
     private var typedSpace: Int?
+    /// Where the last edit started, from which list numbers are redrawn.
+    private var editLocation: Int?
 
     private lazy var styleItem = UIBarButtonItem(title: BlockStyle.paragraph.menuTitle, menu: styleMenu())
     private var inlineItems: [InlineStyle: UIBarButtonItem] = [:]
+    private var listItems: [ListMarker: UIBarButtonItem] = [:]
+    private var indentItems: [UIBarButtonItem] = []
 
     init(file: MarkdownFile?, markdown: String) {
         self.file = file
@@ -70,6 +77,24 @@ final class EditorViewController: UIViewController {
     private func makeToolbar() -> UIToolbar {
         let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
         var items: [UIBarButtonItem] = [styleItem, .flexibleSpace()]
+        for (marker, symbol, title) in [(ListMarker.bullet, "list.bullet", "Bulleted List"),
+                                        (.numbered, "list.number", "Numbered List")] {
+            let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: UIAction(title: title) { [weak self] _ in
+                self?.toggleList(marker)
+            })
+            item.accessibilityLabel = title
+            listItems[marker] = item
+            items.append(item)
+        }
+        for (change, symbol, title) in [(-1, "decrease.indent", "Outdent"), (1, "increase.indent", "Indent")] {
+            let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: UIAction(title: title) { [weak self] _ in
+                self?.indentList(by: change)
+            })
+            item.accessibilityLabel = title
+            indentItems.append(item)
+            items.append(item)
+        }
+        items.append(.fixedSpace(16))
         let buttons: [(InlineStyle, String, String)] = [
             (.bold, "bold", "Bold"), (.italic, "italic", "Italic"),
             (.strikethrough, "strikethrough", "Strikethrough"), (.code, "chevron.left.forwardslash.chevron.right", "Code"),
@@ -94,7 +119,21 @@ final class EditorViewController: UIViewController {
     private func styleMenu() -> UIMenu {
         UIMenu(children: BlockStyle.editable.map { style in
             UIAction(title: style.menuTitle) { [weak self] _ in self?.setStyle(style) }
-        })
+        } + [
+            UIAction(title: "Bulleted List") { [weak self] _ in self?.setList(.bullet) },
+            UIAction(title: "Numbered List") { [weak self] _ in self?.setList(.numbered) },
+        ])
+    }
+
+    /// The style menu's list items: the selected lines become items with
+    /// `marker`, keeping their level if they are items already.
+    private func setList(_ marker: ListMarker) {
+        for line in lineRanges(in: textView.selectedRange) where !isSource(line) {
+            setListItem(ListItem(level: listItem(of: line)?.level ?? 0, marker: marker), of: line)
+        }
+        textView.undoManager?.setActionName("List")
+        updateForSelection()
+        file?.updateChangeCount(.done)
     }
 
     override var keyCommands: [UIKeyCommand]? {
@@ -104,8 +143,14 @@ final class EditorViewController: UIViewController {
             UIKeyCommand(title: "Strikethrough", action: #selector(toggleStrikethrough), input: "x",
                          modifierFlags: [.command, .shift]),
             UIKeyCommand(title: "Code", action: #selector(toggleCode), input: "c", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: "Outdent", action: #selector(outdent), input: "\t", modifierFlags: .shift),
+            UIKeyCommand(title: "Outdent", action: #selector(outdent), input: "[", modifierFlags: .command),
+            UIKeyCommand(title: "Indent", action: #selector(indent), input: "]", modifierFlags: .command),
         ]
     }
+
+    @objc func indent() { indentList(by: 1) }
+    @objc func outdent() { indentList(by: -1) }
 
     @objc func toggleBold() { toggle(.bold) }
     @objc func toggleItalic() { toggle(.italic) }
@@ -169,17 +214,20 @@ final class EditorViewController: UIViewController {
         let selection = textView.selectedRange
         for line in lineRanges(in: selection) where !isSource(line) {
             guard line.length > 0 else {
-                pendingStyle = (line.location, style, nil)
+                pendingStyle = (line.location, style, nil, nil)
                 continue
             }
+            let wasItem = storage.listItem(at: line.location) != nil
             changeAttributes(in: line) { text in
                 text.addAttribute(.blockStyle, value: style.rawValue, range: line)
                 text.addAttribute(.paragraphStyle, value: style.paragraphStyle, range: line)
                 text.removeAttribute(.codeFence, range: line)
+                text.removeAttribute(.listItem, range: line)
                 if style == .code {
                     for key in NSAttributedString.Key.inlineFormatting { text.removeAttribute(key, range: line) }
                 }
             }
+            if wasItem { redrawListMarkers(from: line.location) }
         }
         textView.undoManager?.setActionName("Style")
         updateForSelection()
@@ -269,8 +317,15 @@ final class EditorViewController: UIViewController {
             self.pendingStyle = nil
         }
         let style = style(of: line)
-        styleItem.title = isSource(line) ? "Markdown" : style.menuTitle
+        let item = listItem(of: line)
+        styleItem.title = isSource(line) ? "Markdown"
+            : item.map { $0.marker == .numbered ? "Numbered List" : "Bulleted List" } ?? style.menuTitle
         styleItem.isEnabled = !isSource(line)
+        for (marker, button) in listItems {
+            button.isSelected = item?.marker == marker
+            button.isEnabled = !isSource(line)
+        }
+        for button in indentItems { button.isEnabled = item != nil }
         if selection.length == 0 {
             textView.typingAttributes = typingAttributes(at: selection.location, in: line)
         }
@@ -291,6 +346,7 @@ final class EditorViewController: UIViewController {
     /// only strictly inside it.
     private func typingAttributes(at location: Int, in line: NSRange) -> [NSAttributedString.Key: Any] {
         guard line.length > 0 else {
+            if let item = listItem(of: line) { return item.attributes }
             var attributes = style(of: line).attributes
             attributes[.codeFence] = pendingStyle?.fence
             return attributes
@@ -339,9 +395,10 @@ final class EditorViewController: UIViewController {
         isChangingText = false
     }
 
-    /// Return: ends a code block on its empty last line, starts one after
-    /// ```` ``` ````, and after a heading starts a paragraph. False if it was
-    /// handled.
+    /// Return: in a code block, another code line (the style menu ends a
+    /// block); after ```` ``` ````, starts a block; in a list, another item,
+    /// or on an empty item, one level out or out of the list; after a
+    /// heading, a paragraph. False if it was handled.
     private func handleReturn(in range: NSRange) -> Bool {
         guard range.length == 0 else { return true }
         let line = lineRange(at: range.location)
@@ -349,18 +406,22 @@ final class EditorViewController: UIViewController {
         let contents = contentsRange(of: line)
         let style = style(of: line)
         let atEnd = range.location == NSMaxRange(contents)
+        if let item = listItem(of: line) {
+            return handleReturn(in: range, item: item, line: line, contents: contents)
+        }
         switch style {
         case .code:
-            guard contents.length == 0 else { return true }
-            let next = NSMaxRange(line)
-            let endsBlock = next >= storage.length || storage.blockStyle(at: next) != .code || isSource(lineRange(at: next))
-            guard endsBlock else { return true }
-            if line.length == 0 {
-                pendingStyle = (line.location, .paragraph, nil)
+            // At the end of the text the new, empty last line has no
+            // characters to carry the style, so it is kept for it.
+            let fence = line.length > 0 ? storage.attribute(.codeFence, at: line.location, effectiveRange: nil) as? CodeFence
+                : pendingStyle?.fence
+            var attributes = BlockStyle.code.attributes
+            attributes[.codeFence] = fence
+            replace(range, with: "\n", attributes: attributes)
+            textView.selectedRange = NSRange(location: range.location + 1, length: 0)
+            if range.location + 1 == storage.length {
+                pendingStyle = (storage.length, .code, fence, nil)
                 updateForSelection()
-            } else {
-                replace(line, with: "\n", attributes: BlockStyle.paragraph.attributes)
-                textView.selectedRange = NSRange(location: line.location, length: 0)
             }
             return false
         case .paragraph:
@@ -382,19 +443,73 @@ final class EditorViewController: UIViewController {
                 textView.selectedRange = NSRange(location: NSMaxRange(line), length: 0)
             } else {
                 replace(range, with: "\n", attributes: textView.typingAttributes)
-                pendingStyle = (storage.length, .paragraph, nil)
+                pendingStyle = (storage.length, .paragraph, nil, nil)
                 updateForSelection()
             }
             return false
         }
     }
 
-    /// `# ` to `###### ` typed at the start of a paragraph makes a heading.
+    /// Return in a list item: on an empty one, out a level, or out of the
+    /// list at the top level; otherwise a new item of the same kind and
+    /// level, taking the text after the caret.
+    private func handleReturn(in range: NSRange, item: ListItem, line: NSRange, contents: NSRange) -> Bool {
+        if contents.length == 0 {
+            var outer = item
+            outer.level -= 1
+            outer.written = nil
+            setListItem(item.level > 0 ? outer : nil, of: line)
+            textView.undoManager?.setActionName("List")
+            updateForSelection()
+            file?.updateChangeCount(.done)
+            return false
+        }
+        // Made anew, so written in the usual form.
+        var next = item
+        next.written = nil
+        if next.marker == .numbered { next.number = storage.listNumber(atLineStart: line.location) + 1 }
+        replace(range, with: "\n", attributes: storage.attributes(at: line.location, effectiveRange: nil)
+            .withInlineStyles([]))
+        textView.selectedRange = NSRange(location: range.location + 1, length: 0)
+        if range.location + 1 == storage.length {
+            // The new item is the empty last line.
+            pendingStyle = (storage.length, .paragraph, nil, next)
+        }
+        redrawListMarkers(from: line.location)
+        updateForSelection()
+        return false
+    }
+
+    /// Backspace at the start of a list item makes it a paragraph, rather
+    /// than joining it to the line above. False if it was handled.
+    private func handleBackspace(in range: NSRange) -> Bool {
+        let selection = textView.selectedRange
+        guard selection.length == 0, range.length == 1, NSMaxRange(range) == selection.location else { return true }
+        let line = lineRange(at: selection.location)
+        guard line.location == selection.location, listItem(of: line) != nil else { return true }
+        setListItem(nil, of: line)
+        textView.undoManager?.setActionName("Remove List")
+        updateForSelection()
+        file?.updateChangeCount(.done)
+        return false
+    }
+
+    /// `# ` to `###### ` typed at the start of a paragraph makes a heading;
+    /// `- `, `1. ` or `1) ` makes a list item, numbered from that number.
     private func convertHeadingPrefix(endingAt location: Int) {
         let line = lineRange(at: location - 1)
         guard !isSource(line), style(of: line) != .code else { return }
         let contents = contentsRange(of: line)
-        guard let (heading, length) = MarkdownCodec.headingPrefix(of: string.substring(with: contents)),
+        let text = string.substring(with: contents)
+        if listItem(of: line) == nil, style(of: line) == .paragraph, let (item, length) = MarkdownCodec.listPrefix(of: text),
+           ListItem.isFormatted(item.marker), line.location + length == location {
+            replace(NSRange(location: line.location, length: length), with: "", attributes: textView.typingAttributes)
+            setListItem(ListItem(level: 0, marker: item.marker, number: item.number), of: lineRange(at: line.location))
+            textView.undoManager?.setActionName("List")
+            updateForSelection()
+            return
+        }
+        guard let (heading, length) = MarkdownCodec.headingPrefix(of: text),
               line.location + length == location else { return }
         replace(NSRange(location: line.location, length: length), with: "", attributes: textView.typingAttributes)
         let changed = lineRange(at: line.location)
@@ -402,9 +517,10 @@ final class EditorViewController: UIViewController {
             changeAttributes(in: changed) { text in
                 text.addAttribute(.blockStyle, value: heading.rawValue, range: changed)
                 text.addAttribute(.paragraphStyle, value: heading.paragraphStyle, range: changed)
+                text.removeAttribute(.listItem, range: changed)
             }
         } else {
-            pendingStyle = (changed.location, heading, nil)
+            pendingStyle = (changed.location, heading, nil, nil)
         }
         textView.undoManager?.setActionName("Heading")
         updateForSelection()
@@ -414,7 +530,8 @@ final class EditorViewController: UIViewController {
     /// character, and strips inline styles from code. A heading split in two
     /// keeps its ID on the first part.
     private func normalize(_ range: NSRange) {
-        let lineKeys: [NSAttributedString.Key] = [.blockStyle, .codeFence, .headingAnchor, .sourceLine, .paragraphStyle]
+        let lineKeys: [NSAttributedString.Key] = [.blockStyle, .codeFence, .headingAnchor, .sourceLine, .paragraphStyle,
+                                                  .listItem]
         let start = string.lineRange(for: NSRange(location: min(range.location, string.length), length: 0)).location
         var location = start
         let end = NSMaxRange(range)
@@ -450,7 +567,15 @@ extension EditorViewController: UITextViewDelegate {
             return true
         }
         typedSpace = text == " " ? range.location + 1 : nil
+        editLocation = range.location
+        // Typed on the empty last line, it takes the style kept for it,
+        // whatever the typing attributes were left as.
+        if let pendingStyle, pendingStyle.location == range.location, range.location == storage.length {
+            textView.typingAttributes = typingAttributes(at: range.location, in: lineRange(at: range.location))
+        }
         if text == "\n" { return handleReturn(in: range) }
+        if text == "\t", indentList(by: 1) { return false }
+        if text.isEmpty { return handleBackspace(in: range) }
         return true
     }
 
@@ -458,6 +583,10 @@ extension EditorViewController: UITextViewDelegate {
         if let typedSpace, typedSpace == textView.selectedRange.location {
             self.typedSpace = nil
             convertHeadingPrefix(endingAt: typedSpace)
+        }
+        if let editLocation {
+            self.editLocation = nil
+            redrawListMarkers(from: max(0, lineRange(at: min(editLocation, storage.length)).location - 1))
         }
         file?.updateChangeCount(.done)
     }
@@ -474,21 +603,6 @@ extension EditorViewController: NSTextStorageDelegate {
             guard editedMask.contains(.editedCharacters), !(textView.undoManager?.isUndoing ?? false),
                   !(textView.undoManager?.isRedoing ?? false) else { return }
             normalize(editedRange)
-        }
-    }
-}
-
-/// Shades code blocks across the text's width.
-final class CodeLayoutManager: NSLayoutManager {
-    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
-        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
-        guard let textStorage, let context = UIGraphicsGetCurrentContext() else { return }
-        context.setFillColor(InlineStyle.codeBackground.cgColor)
-        enumerateLineFragments(forGlyphRange: glyphsToShow) { rect, _, container, glyphRange, _ in
-            let index = self.characterIndexForGlyph(at: glyphRange.location)
-            guard index < textStorage.length, textStorage.blockStyle(at: index) == .code,
-                  textStorage.sourceLine(at: index) == nil else { return }
-            context.fill(CGRect(x: origin.x, y: rect.minY + origin.y, width: container.size.width, height: rect.height))
         }
     }
 }

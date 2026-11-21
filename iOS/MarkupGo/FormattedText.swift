@@ -5,15 +5,17 @@ import UIKit
 ///
 /// Like the Mac editor, the text has no Markdown markers: a line's style is
 /// an attribute on every character of it, and inline styles are attributes
-/// on their characters. Only paragraphs, headings and code are formatted.
-/// Every other line (list items, quotes, tables, front matter, comments over
+/// on their characters. Only paragraphs, headings, bulleted and numbered
+/// list items and code are formatted. Every other line (task items, quotes,
+/// tables, front matter, comments over
 /// several lines) is shown as its Markdown, in grey, and written back exactly
 /// as read unless it was edited, when it is read again as Markdown.
 enum FormattedText {
     /// Whether the editor formats `line`, rather than showing its Markdown.
     static func isFormatted(_ line: Line) -> Bool {
-        line.list == nil && (line.style == .paragraph || line.style.isHeading || line.style == .code)
-            && !line.text.contains("\n")
+        guard !line.text.contains("\n") else { return false }
+        if let item = line.list { return line.style == .paragraph && ListItem.isFormatted(item.marker) }
+        return line.style == .paragraph || line.style.isHeading || line.style == .code
     }
 
     static func attributedString(fromMarkdown markdown: String) -> NSAttributedString {
@@ -35,7 +37,7 @@ enum FormattedText {
                 attributes[.codeFence] = blockFence
                 text.append(NSAttributedString(string: line.text + terminator, attributes: attributes))
             } else {
-                var attributes = line.style.attributes
+                var attributes = line.list?.attributes ?? line.style.attributes
                 attributes[.headingAnchor] = line.anchor
                 for span in InlineMarkdown.spans(in: line.text) {
                     text.append(NSAttributedString(string: span.text,
@@ -92,6 +94,15 @@ enum FormattedText {
                     || text.attribute(.codeFence, at: range.location - 1, effectiveRange: nil) as? CodeFence != fence
                 lines.append(Line(style: .code, text: string.substring(with: contents),
                                   fence: startsBlock ? fence ?? CodeFence() : nil))
+            } else if var item = text.listItem(at: range.location) {
+                // Numbered as shown; an item read keeps its "1)" or indent
+                // unless its number changed.
+                if item.marker == .numbered {
+                    let number = text.listNumber(atLineStart: range.location)
+                    if number != item.number { item.written = nil }
+                    item.number = number
+                }
+                lines.append(Line(style: .paragraph, text: inlineMarkdown(in: contents, of: text), list: item))
             } else {
                 // A heading whose text has all gone is an empty line.
                 let isEmpty = contents.length == 0

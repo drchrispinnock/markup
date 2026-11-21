@@ -19,24 +19,36 @@ import UIKit
         "<!-- a comment\nover lines -->\nText [a link](https://example.com) and ![img](a.png)",
         "\\# not a heading\n\\- not a list\n\n{mainmatter}\n\n- [ ] task\n- [x] done",
         "Line with <!-- MARKUPTAG name-->value<!-- ENDMARKUPTAG --> in it",
+        "* one\n1) two",
     ])
     func roundTrip(_ markdown: String) {
         let text = FormattedText.attributedString(fromMarkdown: markdown)
         #expect(FormattedText.markdown(from: text) == markdown)
     }
 
-    @Test func formatsOnlyParagraphsHeadingsAndCode() {
-        let text = FormattedText.attributedString(fromMarkdown: "# Title\n- item\n**bold**")
-        #expect(text.string == "Title\n- item\nbold")
+    @Test func formatsParagraphsHeadingsListsAndCode() {
+        let text = FormattedText.attributedString(fromMarkdown: "# Title\n- [ ] task\n**bold**\n- item\n3. third")
+        #expect(text.string == "Title\n- [ ] task\nbold\nitem\nthird")
         #expect(text.blockStyle(at: 0) == .heading1)
         #expect(text.sourceLine(at: 6) != nil)
-        #expect(text.inlineStyles(at: 13) == [.bold])
+        #expect(text.inlineStyles(at: 17) == [.bold])
+        #expect(text.listItem(at: 22)?.marker == .bullet && text.listItem(at: 27)?.marker == .numbered)
+        #expect(text.listNumber(atLineStart: 27) == 3)
     }
 
     @Test func editedSourceIsReadAgain() {
-        let text = NSMutableAttributedString(attributedString: FormattedText.attributedString(fromMarkdown: "- one\nText"))
+        let text = NSMutableAttributedString(attributedString: FormattedText.attributedString(fromMarkdown: "> one\nText"))
         text.replaceCharacters(in: NSRange(location: 2, length: 3), with: "uno")
-        #expect(FormattedText.markdown(from: text) == "- uno\nText")
+        #expect(FormattedText.markdown(from: text) == "> uno\nText")
+    }
+
+    @Test func numbersCountOnFromTheFirstItem() {
+        let text = FormattedText.attributedString(fromMarkdown: "4. a\n   - b\n5. c\n\n1. d")
+        #expect(text.string == "a\nb\nc\n\nd")
+        #expect(text.listNumber(atLineStart: 0) == 4 && text.listNumber(atLineStart: 4) == 5)
+        #expect(text.listNumber(atLineStart: 7) == 1)
+        #expect(ListItem(level: 1, marker: .numbered).markerText(number: 4) == "iv.")
+        #expect(ListItem(level: 2, marker: .numbered).markerText(number: 28) == "ab.")
     }
 }
 
@@ -89,9 +101,16 @@ import UIKit
         #expect(editor.markdown == "# Title\nNext")
     }
 
-    @Test func fenceStartsACodeBlockAndEmptyLineEndsIt() {
-        type("```swift\nlet x = 1\n\nAfter")
-        #expect(editor.markdown == "```swift\nlet x = 1\n```\nAfter\n")
+    @Test func fenceStartsACodeBlockAndReturnStaysInIt() {
+        // The block made at the end of the text keeps a newline after it,
+        // to carry its style.
+        type("```swift\nlet x = 1\n\nlet y = 2")
+        #expect(editor.markdown == "```swift\nlet x = 1\n\nlet y = 2\n```\n")
+        // The style menu ends it.
+        type("\n")
+        editor.setStyle(.paragraph)
+        type("After")
+        #expect(editor.markdown == "```swift\nlet x = 1\n\nlet y = 2\n```\nAfter\n")
     }
 
     @Test func codeLinesAreNotFormatted() {
@@ -133,9 +152,90 @@ import UIKit
     }
 
     @Test func sourceLinesStayAsWritten() {
-        load("Text\n- item\n> quote", caret: 0)
-        editor.textView.selectedRange = NSRange(location: 7, length: 0)
+        load("Text\n- [ ] item\n> quote", caret: 0)
+        editor.textView.selectedRange = NSRange(location: 11, length: 0)
         type("an ")
-        #expect(editor.markdown == "Text\n- an item\n> quote")
+        #expect(editor.markdown == "Text\n- [ ] an item\n> quote")
+    }
+
+    // MARK: - Lists
+
+    @Test func dashSpaceMakesABulletAndReturnContinuesIt() {
+        type("- one\ntwo")
+        #expect(editor.storage.string == "one\ntwo")
+        #expect(editor.markdown == "- one\n- two")
+        // Return on an empty item ends the list.
+        type("\n\nAfter")
+        #expect(editor.markdown == "- one\n- two\nAfter")
+    }
+
+    @Test func numberedItemsAreNumberedWhenSaved() {
+        type("1. one\ntwo\nthree")
+        #expect(editor.markdown == "1. one\n2. two\n3. three")
+        // An item put in between renumbers those after it.
+        editor.textView.selectedRange = NSRange(location: 3, length: 0)
+        type("\nnew")
+        #expect(editor.markdown == "1. one\n2. new\n3. two\n4. three")
+    }
+
+    @Test func tabNestsAndShiftTabUnnests() {
+        type("- one\n\ttwo")
+        #expect(editor.markdown == "- one\n  - two")
+        // At most one level deeper than the item above; Tab in an item
+        // never types a tab.
+        type("\t")
+        #expect(editor.markdown == "- one\n  - two")
+        editor.outdent()
+        #expect(editor.markdown == "- one\n- two")
+        // Return on an empty nested item goes out a level.
+        load("- one\n  - two", caret: 7)
+        type("\n\n")
+        #expect(editor.listItem(of: editor.lineRange(at: editor.storage.length))?.level == 0)
+        type("three")
+        #expect(editor.markdown == "- one\n  - two\n- three")
+    }
+
+    @Test func backspaceAtTheStartOfAnItemMakesItAParagraph() {
+        load("- one\n- two", caret: 4)
+        let textView = editor.textView
+        if editor.textView(textView, shouldChangeTextIn: NSRange(location: 3, length: 1), replacementText: "") {
+            textView.deleteBackward()
+        }
+        #expect(editor.markdown == "- one\ntwo")
+    }
+
+    @Test func theListButtonsToggleAndKeepItemsAsRead() {
+        load("One\nTwo", caret: 0)
+        editor.textView.selectedRange = NSRange(location: 0, length: 5)
+        editor.toggleList(.numbered)
+        #expect(editor.markdown == "1. One\n2. Two")
+        editor.toggleList(.numbered)
+        #expect(editor.markdown == "One\nTwo")
+        editor.toggleList(.bullet)
+        editor.textView.undoManager?.undo()
+        #expect(editor.markdown == "One\nTwo")
+        // Items read keep how they were written.
+        load("* one\n1) two", caret: 0)
+        type("x")
+        // "* " isn't read as a bullet.
+        #expect(editor.markdown == "x* one\n1) two")
+    }
+
+    // MARK: - Renaming and spelling
+
+    @Test func aNewNameKeepsTheFilesExtension() {
+        #expect(editor.fileName(forTitle: "Chapter 2") == "Chapter 2.md")
+        #expect(editor.fileName(forTitle: " notes.MD ") == "notes.MD")
+        #expect(editor.fileName(forTitle: "") == nil && editor.fileName(forTitle: "a/b") == nil
+            && editor.fileName(forTitle: ".hidden") == nil)
+    }
+
+    @Test func aMisspelledWordCanBeLearned() {
+        load("Ethereumz is here", caret: 3)
+        let word = editor.word(in: NSRange(location: 3, length: 0))
+        #expect(word?.text == "Ethereumz")
+        #expect(editor.isMisspelled("Ethereumz") && !editor.isMisspelled("here"))
+        let titles = editor.spellingActions(for: NSRange(location: 0, length: 9)).compactMap { ($0 as? UIAction)?.title }
+        #expect(titles == ["Learn Spelling"])
     }
 }
