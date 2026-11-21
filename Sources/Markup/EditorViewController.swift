@@ -62,6 +62,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
     /// the Markdown view shows Markdown, and has no formatting controls.
     let isPlainText: Bool
 
+    /// Watches the find bar, for find across the project (`watchFindBar`).
+    var findBarObservation: NSKeyValueObservation?
+
     /// The range of the text inserted by the edit in progress, recorded when
     /// the text view asks to change the text and acted on once it has.
     private var pendingEdit: NSRange?
@@ -182,6 +185,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
         divider.boxType = .separator
 
         let scrollView = makeScrollView()
+        watchFindBar(in: scrollView)
 
         let contentView = NSView()
         for view in [headerView, divider, deletedHeadingBar, outOfDateBar, scrollView] {
@@ -502,6 +506,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
     }
 
     func textDidChange(_ notification: Notification) {
+        if let project = document?.project, project.projectSearch != nil { project.scheduleSearchUpdate(delay: 0.5) }
         guard let edit = pendingEdit, !isAdjustingText else { return }
         pendingEdit = nil
         guard !isShowingMarkdown, let undoManager, !undoManager.isUndoing, !undoManager.isRedoing else { return }

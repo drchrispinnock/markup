@@ -37,6 +37,15 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// until the folder changes.
     var outOfDateFiles: Int?
 
+    /// The text the editor's find bar is finding, whose files the sidebar
+    /// marks (`setProjectSearch`), or nil.
+    var projectSearch: String?
+    /// The update of the sidebar's marks waiting for typing to pause.
+    var searchUpdate: DispatchWorkItem?
+    /// Each file's text to search, and the Markdown it came from, kept
+    /// while the Markdown is the same.
+    var searchableTexts: [URL: (markdown: String, text: String)] = [:]
+
     /// Moves a file or folder to the Trash (Delete in the sidebar's menu).
     /// Tests delete it instead, so as not to fill the Trash.
     var moveToTrash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
@@ -139,7 +148,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
         adopt(document)
 
-        if currentDocument !== document {
+        let isSwitching = currentDocument !== document
+        if isSwitching {
             currentDocument?.editorIfLoaded?.removeFromParent()
             currentDocument?.editorIfLoaded?.view.removeFromSuperview()
             currentDocument = document
@@ -159,6 +169,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window?.makeFirstResponder(document.editor.textView)
         sidebar.select(document.fileURL)
         updateTitle()
+        if isSwitching { continueSearch(in: document.editor) }
     }
 
     /// Shows `document` in a window of its own, taking it out of the pane.

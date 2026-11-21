@@ -58,6 +58,15 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     private var watcher: DirectoryWatcher?
     /// Files with unsaved changes, marked with a dot.
     private var editedFiles: Set<URL> = []
+    /// How many times each file has the text being found, for those that
+    /// have it, which are coloured, as are the folders holding them.
+    /// They are kept by path, since a folder's URL may or may not end in
+    /// a slash.
+    private(set) var matchCounts: [String: Int] = [:]
+    private var foldersWithMatches: Set<String> = []
+
+    /// The colour of a file or folder with the text being found.
+    static let matchColor = NSColor.systemOrange
     /// True while the outline's selection is being set to match the window,
     /// so it isn't taken as the user choosing a file.
     private var isSelecting = false
@@ -188,6 +197,29 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
         outlineView.reloadData(forRowIndexes: IndexSet(0..<outlineView.numberOfRows), columnIndexes: [0])
     }
 
+    /// Colours the files that have the text being found, given how many
+    /// times each has it, and the folders holding them.
+    func setMatches(_ counts: [URL: Int]) {
+        let counts = Dictionary(counts.map { ($0.key.standardizedFileURL.path, $0.value) }, uniquingKeysWith: +)
+        guard counts != matchCounts else { return }
+        matchCounts = counts
+        foldersWithMatches = []
+        let rootPath = root.standardizedFileURL.path
+        for path in counts.keys {
+            var folder = (path as NSString).deletingLastPathComponent
+            while folder.hasPrefix(rootPath), foldersWithMatches.insert(folder).inserted {
+                folder = (folder as NSString).deletingLastPathComponent
+            }
+        }
+        outlineView.reloadData(forRowIndexes: IndexSet(0..<outlineView.numberOfRows), columnIndexes: [0])
+    }
+
+    /// Whether `url`, a file or folder, is coloured as having the text
+    /// being found.
+    func hasMatches(_ url: URL) -> Bool {
+        matchCounts[url.standardizedFileURL.path] != nil || foldersWithMatches.contains(url.standardizedFileURL.path)
+    }
+
     /// The node for `url`, the project folder or something in it, reading
     /// the folders on the way to it.
     func node(for url: URL) -> Node? {
@@ -233,6 +265,8 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
         cell.imageView?.image = NSImage(systemSymbolName: symbol,
                                         accessibilityDescription: nil)
         cell.editedMark.isHidden = !editedFiles.contains(node.url)
+        cell.textField?.textColor = hasMatches(node.url) ? Self.matchColor : .labelColor
+        cell.toolTip = matchCounts[node.url.standardizedFileURL.path].map { $0 == 1 ? "1 match" : "\($0) matches" }
         return cell
     }
 

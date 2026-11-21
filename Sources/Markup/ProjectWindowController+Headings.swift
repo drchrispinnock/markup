@@ -55,6 +55,7 @@ extension ProjectWindowController {
     /// Forgets the files read from disk, and tells the editors.
     func filesChanged() {
         filesOnDisk = nil
+        if projectSearch != nil { scheduleSearchUpdate() }
         variableValuesOnDisk = nil
         bibliographyOnDisk = nil
         outOfDateFiles = nil
