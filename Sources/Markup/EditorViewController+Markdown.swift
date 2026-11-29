@@ -31,17 +31,21 @@ extension EditorViewController {
         let text = NSMutableAttributedString()
         var blockFence: CodeFence?
         var tableLines: [String] = []
+        // The attribute list above a table, which sizes it.
+        var tableAttributes: AttributeList?
         for (index, line) in lines.enumerated() {
             // A table is shown as a grid of cells once all its lines are in.
             if line.style == .table {
                 tableLines.append(line.text)
                 if index == lines.count - 1 || lines[index + 1].style != .table,
                    let table = MarkdownTable.table(from: tableLines) {
-                    text.append(tableText(table, imageFolders: imageFolders))
+                    text.append(tableText(table, attributes: tableAttributes, imageFolders: imageFolders))
                     tableLines = []
+                    tableAttributes = nil
                 }
                 continue
             }
+            tableAttributes = nil
             let terminator = index < lines.count - 1 ? "\n" : ""
             if let item = line.list {
                 text.append(item.markerString)
@@ -62,9 +66,11 @@ extension EditorViewController {
             } else if line.style == .paragraph, line.list == nil,
                       Self.hiddenLines.contains(line.text)
                         || (AttributeList(line: line.text) != nil && index + 1 < lines.count
-                            && includesText(lines[index + 1], imageFolders: imageFolders)) {
+                            && (lines[index + 1].style == .table || includesText(lines[index + 1], imageFolders: imageFolders))) {
                 // Kept as written, like a comment, and hidden. An included
-                // file shows the caption of the attribute list above it.
+                // file shows the caption of the attribute list above it, and
+                // a table takes its widths.
+                if index + 1 < lines.count, lines[index + 1].style == .table { tableAttributes = AttributeList(line: line.text) }
                 var attributes = line.style.attributes
                 attributes[.paragraphStyle] = HTMLComment.hiddenLineStyle
                 text.append(HTMLComment.attachmentString(markdown: line.text, attributes: attributes))

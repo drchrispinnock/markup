@@ -228,6 +228,7 @@ extension EditorViewController {
     func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
         guard !isShowingMarkdown else { return menu }
         addSampleItem(to: menu, at: charIndex)
+        addTableWidthsItem(to: menu, at: charIndex)
         guard let index = textView.linkIndex(at: textView.convert(event.locationInWindow, from: nil)) else { return menu }
         let range = linkRange(at: index)
         let items = [

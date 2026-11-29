@@ -76,8 +76,9 @@ extension EditorViewController {
 
     /// `table` as the editor shows it: one paragraph per cell, each ending
     /// in a newline, so even an empty cell has a character.
-    static func tableText(_ table: MarkdownTable.Table, imageFolders: [URL]) -> NSAttributedString {
-        let textTable = makeTextTable(columns: table.header.count)
+    static func tableText(_ table: MarkdownTable.Table, attributes: AttributeList? = nil,
+                          imageFolders: [URL]) -> NSAttributedString {
+        let textTable = makeTextTable(columns: table.header.count, attributes: attributes)
         let text = NSMutableAttributedString()
         for (row, cells) in ([table.header] + table.rows).enumerated() {
             for (column, cell) in cells.enumerated() {
@@ -89,14 +90,21 @@ extension EditorViewController {
         return text
     }
 
-    /// A table as wide as the text, with thin borders between its cells.
-    static func makeTextTable(columns: Int) -> NSTextTable {
-        let table = NSTextTable()
+    /// A table as wide as the text, or as Leanpub's `width` attribute has
+    /// it, with thin borders between its cells. With `column-widths` for
+    /// each column, those are the columns' widths.
+    static func makeTextTable(columns: Int, attributes: AttributeList? = nil) -> NSTextTable {
+        let table = SizedTextTable()
         table.numberOfColumns = columns
-        table.layoutAlgorithm = .automaticLayoutAlgorithm
         table.collapsesBorders = true
         table.hidesEmptyCells = false
-        table.setContentWidth(100, type: .percentageValueType)
+        table.setContentWidth(min(attributes?.tableWidth ?? 100, 100), type: .percentageValueType)
+        if let widths = attributes?.columnWidths, widths.count == columns {
+            table.columnWidths = widths
+            table.layoutAlgorithm = .fixedLayoutAlgorithm
+        } else {
+            table.layoutAlgorithm = .automaticLayoutAlgorithm
+        }
         return table
     }
 
@@ -111,6 +119,11 @@ extension EditorViewController {
         block.setWidth(8, type: .absoluteValueType, for: .padding, edge: .minX)
         block.setWidth(8, type: .absoluteValueType, for: .padding, edge: .maxX)
         if row == 0 { block.backgroundColor = tableHeaderBackground }
+        if let widths = (table as? SizedTextTable)?.columnWidths, widths.indices.contains(column) {
+            // A share of the table's width, as the column widths add up.
+            let total = widths.reduce(0, +)
+            block.setValue(100 * widths[column] / total, type: .percentageValueType, for: .width)
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.textBlocks = [block]
         paragraph.alignment = alignment
@@ -350,10 +363,293 @@ extension EditorViewController {
             let text = Self.tableText(table, imageFolders: imageFolders)
             replaceCharacters(in: range, with: text)
             undoManager?.setActionName("Table")
-            let cells = tableLines(around: lineRange(at: first.location))
+            // An attribute list above it sizes it, and becomes one character.
+            var start = first.location
+            if start > 0, case let above = lineRange(at: start - 1), case let length = storage.length,
+               convertTableAttributeLine(above) {
+                start -= length - storage.length
+            }
+            let cells = tableLines(around: lineRange(at: start))
             select(cell: cells[min(columns(of: cells), cells.count - 1)])
             return
         }
+    }
+}
+
+/// A table that knows the column widths it was given (`column-widths`), so
+/// that cells made later get them too.
+final class SizedTextTable: NSTextTable {
+    var columnWidths: [Double]?
+}
+
+// MARK: - Widths
+
+/// Leanpub's `{width: "100%", column-widths: "20% 20% 60%"}` on the line
+/// above a table. The line is hidden, as a comment is, and sizes the table;
+/// right-clicking the table offers Table Widths…, which edits it.
+extension EditorViewController {
+    /// The hidden attribute line above the table whose cells are `cells`,
+    /// and its attributes.
+    func tableAttributeLine(above cells: [NSRange]) -> (line: NSRange, attributes: AttributeList)? {
+        guard let first = cells.first, first.location > 0 else { return nil }
+        let line = lineRange(at: first.location - 1)
+        guard line.length > 0, !isTableLine(line),
+              let markdown = storage.attribute(.markdownComment, at: line.location, effectiveRange: nil) as? String,
+              let attributes = AttributeList(line: markdown) else { return nil }
+        return (line, attributes)
+    }
+
+    /// A paragraph that is an attribute list just above a table, pasted
+    /// (`edit` covering it) or with the caret elsewhere, is hidden and sizes
+    /// the table. Not while being typed, since it would vanish.
+    func convertTableAttributeLine(_ line: NSRange, after edit: NSRange? = nil) -> Bool {
+        guard line.length > 0, NSMaxRange(line) < storage.length, !isTableLine(line), listItem(at: line) == nil,
+              storage.blockStyle(at: line.location) == .paragraph,
+              storage.attribute(.markdownComment, at: line.location, effectiveRange: nil) == nil,
+              isTableLine(lineRange(at: NSMaxRange(line))) else { return false }
+        let contents = contentsRange(of: line)
+        let selection = textView.selectedRange()
+        let pasted = edit.map { $0.location <= contents.location && NSMaxRange($0) >= NSMaxRange(contents) } ?? false
+        guard pasted || selection.location < line.location || selection.location > NSMaxRange(contents) else { return false }
+        let text = inlineMarkdown(in: contents)
+        guard let attributes = AttributeList(line: text) else { return false }
+        resizeTable(at: NSMaxRange(line), to: attributes)
+        replaceCharacters(in: contents, with: Self.hiddenAttributeLine(text, newline: false))
+        if selection.location >= NSMaxRange(contents) {
+            // After the line, or at its end: the first cell.
+            let shift = contents.length - 1
+            textView.setSelectedRange(selection.location > NSMaxRange(contents)
+                ? NSRange(location: selection.location - shift, length: selection.length)
+                : NSRange(location: contents.location + 2, length: 0))
+        }
+        return true
+    }
+
+    /// An attribute list's hidden line, with or without its newline.
+    private static func hiddenAttributeLine(_ markdown: String, newline: Bool) -> NSAttributedString {
+        var attributes = BlockStyle.paragraph.attributes
+        attributes[.paragraphStyle] = HTMLComment.hiddenLineStyle
+        let text = NSMutableAttributedString(attributedString: HTMLComment.attachmentString(markdown: markdown, attributes: attributes))
+        if newline { text.append(NSAttributedString(string: "\n", attributes: attributes)) }
+        return text
+    }
+
+    /// Gives the table with a cell at `location` the widths of
+    /// `attributes`, undoably: a new `NSTextTable` for every cell.
+    private func resizeTable(at location: Int, to attributes: AttributeList?) {
+        let cells = tableLines(around: lineRange(at: location))
+        let columns = columns(of: cells)
+        let table = Self.makeTextTable(columns: columns, attributes: attributes)
+        let range = NSRange(location: cells[0].location, length: NSMaxRange(cells.last!) - cells[0].location)
+        changeAttributes(in: range) {
+            for (index, cell) in cells.enumerated() {
+                let alignment = (storage.attribute(.paragraphStyle, at: cell.location, effectiveRange: nil)
+                    as? NSParagraphStyle)?.alignment ?? .natural
+                let cellAttributes = Self.cellAttributes(in: table, row: index / columns, column: index % columns,
+                                                         alignment: alignment)
+                storage.addAttribute(.paragraphStyle, value: cellAttributes[.paragraphStyle]!, range: cell)
+            }
+        }
+    }
+
+    /// The table's width and column widths, as percentages, from its
+    /// attribute line; nil where there are none.
+    func tableWidths(at location: Int) -> (width: Double?, columns: [Double?]) {
+        let cells = tableLines(around: lineRange(at: location))
+        let count = columns(of: cells)
+        let attributes = tableAttributeLine(above: cells)?.attributes
+        let widths = attributes?.columnWidths.flatMap { $0.count == count ? $0 : nil }
+        return (attributes?.tableWidth, (0..<count).map { widths?[$0] })
+    }
+
+    /// Sets the table's `width` and `column-widths` on the line above it,
+    /// keeping its other attributes, and sizes it to them. Without either,
+    /// or other attributes, the line goes. Column widths count only when
+    /// every column has one.
+    func setTableWidths(width: Double?, columnWidths: [Double?], forTableAt location: Int) {
+        let cells = tableLines(around: lineRange(at: location))
+        guard isTableLine(cells[0]) else { return }
+        let existing = tableAttributeLine(above: cells)
+        var attributes = existing?.attributes ?? AttributeList(items: [])
+        attributes.tableWidth = width
+        let widths = columnWidths.compactMap { $0 }
+        attributes.columnWidths = widths.count == columnWidths.count && !widths.isEmpty ? widths : nil
+        guard attributes != existing?.attributes else { return }
+        resizeTable(at: cells[0].location, to: attributes)
+        if let existing {
+            if attributes.items.isEmpty {
+                replaceCharacters(in: existing.line, with: NSAttributedString())
+            } else {
+                replaceCharacters(in: contentsRange(of: existing.line), with: Self.hiddenAttributeLine(attributes.line, newline: false))
+            }
+        } else {
+            replaceCharacters(in: NSRange(location: cells[0].location, length: 0),
+                              with: Self.hiddenAttributeLine(attributes.line, newline: true))
+        }
+        undoManager?.setActionName("Table Widths")
+        updateForSelection()
+    }
+
+    /// Adds Table Widths… to the top of `menu` when the character at
+    /// `index` is in a table.
+    func addTableWidthsItem(to menu: NSMenu, at index: Int) {
+        guard !isPlainText, index < storage.length, isTableLine(lineRange(at: index)) else { return }
+        let item = NSMenuItem(title: "Table Widths…", action: #selector(showTableWidths(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = index
+        item.toolTip = "Leanpub's width and column-widths ({width: \"100%\", column-widths: \"20% 30% 50%\"} above the table)"
+        menu.insertItem(.separator(), at: 0)
+        menu.insertItem(item, at: 0)
+    }
+
+    @objc func showTableWidths(_ sender: NSMenuItem) {
+        guard let index = sender.representedObject as? Int, index < storage.length, isTableLine(lineRange(at: index))
+        else { return }
+        let cells = tableLines(around: lineRange(at: index))
+        let controller = makeTableWidthsController(at: index)
+        // Below the table's first row.
+        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
+        let header = NSRange(location: cells[0].location, length: NSMaxRange(cells[min(columns(of: cells), cells.count) - 1]) - cells[0].location)
+        layoutManager.ensureLayout(for: container)
+        var rect = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: header, actualCharacterRange: nil),
+                                              in: container)
+        rect = rect.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+        present(controller, asPopoverRelativeTo: rect, of: textView, preferredEdge: .maxY, behavior: .transient)
+    }
+
+    func makeTableWidthsController(at location: Int) -> TableWidthsController {
+        let widths = tableWidths(at: location)
+        return TableWidthsController(width: widths.width, columnWidths: widths.columns) { [weak self] width, columns in
+            guard let self, location < storage.length else { return }
+            setTableWidths(width: width, columnWidths: columns, forTableAt: location)
+            view.window?.makeFirstResponder(textView)
+        }
+    }
+}
+
+/// The Table Widths popover: the table's width and each column's, as
+/// percentages, any left empty, and the columns' total. Set writes them.
+final class TableWidthsController: NSViewController {
+    let widthField = NSTextField()
+    private(set) var columnFields: [NSTextField] = []
+    let totalLabel = NSTextField(labelWithString: "")
+    let setButton = NSButton(title: "Set", target: nil, action: nil)
+    let evenButton = NSButton(title: "Even", target: nil, action: nil)
+    private let width: Double?
+    private let columnWidths: [Double?]
+    private let onSet: (Double?, [Double?]) -> Void
+
+    init(width: Double?, columnWidths: [Double?], onSet: @escaping (Double?, [Double?]) -> Void) {
+        self.width = width
+        self.columnWidths = columnWidths
+        self.onSet = onSet
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private static func text(_ value: Double?) -> String {
+        guard let value else { return "" }
+        return value == value.rounded() ? String(Int(value)) : String(value)
+    }
+
+    private static func value(_ field: NSTextField) -> Double? {
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+        let number = Double(text.hasSuffix("%") ? String(text.dropLast()) : text)
+        return number.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    private func percentField(_ field: NSTextField, placeholder: String) -> NSStackView {
+        field.placeholderString = placeholder
+        field.alignment = .right
+        field.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        field.target = self
+        field.action = #selector(set(_:))
+        NotificationCenter.default.addObserver(self, selector: #selector(fieldChanged(_:)),
+                                               name: NSControl.textDidChangeNotification, object: field)
+        let row = NSStackView(views: [field, NSTextField(labelWithString: "%")])
+        row.spacing = 2
+        return row
+    }
+
+    override func loadView() {
+        widthField.stringValue = Self.text(width)
+        let grid = NSGridView(views: [[NSTextField(labelWithString: "Table width:"), percentField(widthField, placeholder: "100")]])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        for (index, value) in columnWidths.enumerated() {
+            let field = NSTextField()
+            field.stringValue = Self.text(value)
+            columnFields.append(field)
+            grid.addRow(with: [NSTextField(labelWithString: "Column \(index + 1):"), percentField(field, placeholder: "auto")])
+        }
+        grid.addRow(with: [NSGridCell.emptyContentView, totalLabel])
+        totalLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        totalLabel.textColor = .secondaryLabelColor
+        updateTotal()
+
+        evenButton.target = self
+        evenButton.action = #selector(even(_:))
+        evenButton.toolTip = "Gives every column the same width"
+        setButton.target = self
+        setButton.action = #selector(set(_:))
+        setButton.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [evenButton, setButton])
+        let stack = NSStackView(views: [grid, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .trailing
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let container = NSView()
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 16),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
+        ])
+        view = container
+        preferredContentSize = container.fittingSize
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        view.window?.makeFirstResponder(widthField)
+        widthField.currentEditor()?.selectAll(nil)
+    }
+
+    @objc private func fieldChanged(_ notification: Notification) {
+        updateTotal()
+    }
+
+    /// "Columns total 100%", once every column has a width.
+    private func updateTotal() {
+        let values = columnFields.map(Self.value)
+        if values.allSatisfy({ $0 != nil }) {
+            totalLabel.stringValue = "Columns total \(Self.text(values.reduce(0) { $0 + $1! }))%"
+        } else {
+            totalLabel.stringValue = values.allSatisfy { $0 == nil } ? "Columns sized automatically" : "Give every column a width"
+        }
+    }
+
+    /// Even: every column the same share, the remainder to the last.
+    @objc func even(_ sender: Any?) {
+        guard !columnFields.isEmpty else { return }
+        let share = 100 / columnFields.count
+        for (index, field) in columnFields.enumerated() {
+            field.stringValue = String(index == columnFields.count - 1 ? 100 - share * (columnFields.count - 1) : share)
+        }
+        updateTotal()
+    }
+
+    @objc func set(_ sender: Any?) {
+        let width = Self.value(widthField)
+        let columns = columnFields.map(Self.value)
+        if presentingViewController != nil { dismiss(self) }
+        onSet(width, columns)
     }
 }
 

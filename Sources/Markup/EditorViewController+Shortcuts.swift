@@ -52,7 +52,13 @@ extension EditorViewController {
                convertAnchorLine(line) {
                 continue
             }
-            // So does a Leanpub division, on a line of its own.
+            // An attribute list above a table is hidden, and sizes it.
+            if NSIntersectionRange(line, edit).length > 0 || NSLocationInRange(edit.location, line),
+               convertTableAttributeLine(line, after: edit) {
+                location = NSMaxRange(lineRange(at: location))
+                continue
+            }
+            // A Leanpub division, on a line of its own, becomes its rule.
             if NSIntersectionRange(line, edit).length > 0 || NSLocationInRange(edit.location, line),
                convertDivisionLine(line) {
                 location = NSMaxRange(lineRange(at: location))
