@@ -26,6 +26,7 @@
   - [ ] If we hadn't changed, update from disc
   - [ ] If we had changed, offer: Overwrite, Discard, Save to new file
 - [ ] Read the Markua specification and make a todo list of things that are missing
+- [ ] Can we get Markdown to ignore spelling mistakes in meta in the markdown view? e.g. the link in () is not a spelling mistake usually.
 
 ## Check that they are done
 
