@@ -1,4 +1,5 @@
 import AppKit
+import MarkupCore
 
 /// The editor's text view. It passes clicks on list markers and links to
 /// the controller, and lets the controller decide what copied text looks like
@@ -43,6 +44,57 @@ final class EditorTextView: NSTextView {
             guard checksSpelling != oldValue else { return }
             applyCheckingDefaults()
         }
+    }
+
+    /// Whether spelling, grammar and correction leave code alone: lines in
+    /// the Code style and inline code (`Settings.skipsSpellingInCode`).
+    /// Changing it checks the text again.
+    var skipsCheckingInCode = false {
+        didSet {
+            guard skipsCheckingInCode != oldValue else { return }
+            recheckText()
+        }
+    }
+
+    /// Turns checking off and on, which takes away the marks and checks the
+    /// text again.
+    func recheckText() {
+        let spelling = isContinuousSpellCheckingEnabled, grammar = isGrammarCheckingEnabled
+        isGrammarCheckingEnabled = false
+        isContinuousSpellCheckingEnabled = false
+        isContinuousSpellCheckingEnabled = spelling
+        isGrammarCheckingEnabled = grammar
+    }
+
+    /// Whether any of `range` is code.
+    func isCode(_ range: NSRange) -> Bool {
+        guard let storage = textStorage, range.location < storage.length else { return false }
+        let range = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+        var found = false
+        storage.enumerateAttributes(in: range) { attributes, _, stop in
+            if attributes[.inlineCode] != nil || (attributes[.blockStyle] as? Int) == BlockStyle.code.rawValue {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    /// `results` without the misspellings, grammar and corrections in code,
+    /// when code is to be skipped.
+    func resultsToKeep(_ results: [NSTextCheckingResult]) -> [NSTextCheckingResult] {
+        guard skipsCheckingInCode else { return results }
+        let skipped: NSTextCheckingResult.CheckingType = [.spelling, .grammar, .correction]
+        return results.filter { skipped.intersection($0.resultType).isEmpty || !isCode($0.range) }
+    }
+
+    /// Leaves out what the checker found in code, when it is to be skipped.
+    override func handleTextCheckingResults(_ results: [NSTextCheckingResult], forRange range: NSRange,
+                                            types checkingTypes: NSTextCheckingTypes,
+                                            options: [NSSpellChecker.OptionKey: Any] = [:],
+                                            orthography: NSOrthography, wordCount: Int) {
+        super.handleTextCheckingResults(resultsToKeep(results), forRange: range, types: checkingTypes, options: options,
+                                        orthography: orthography, wordCount: wordCount)
     }
 
     private static let checkingKeys: [Selector: String] = [

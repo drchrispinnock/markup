@@ -90,6 +90,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
         didSet {
             centersImagesChanged(nil)
             updateLineNumbers()
+            skipsSpellingInCodeChanged(nil)
         }
     }
 
@@ -286,6 +287,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
         NotificationCenter.default.addObserver(self, selector: #selector(centersImagesChanged(_:)),
                                                name: .markupCentersImagesChanged, object: nil)
         centersImagesChanged(nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(skipsSpellingInCodeChanged(_:)),
+                                               name: .markupSkipsSpellingInCodeChanged, object: nil)
+        skipsSpellingInCodeChanged(nil)
         NotificationCenter.default.addObserver(self, selector: #selector(showsLineNumbersChanged(_:)),
                                                name: .markupShowsLineNumbersChanged, object: nil)
         updateLineNumbers()
@@ -325,6 +329,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
         layoutManager.centersImages = settings.centersImages
         layoutManager.invalidateLayout(forCharacterRange: NSRange(location: 0, length: storage.length),
                                        actualCharacterRange: nil)
+    }
+
+    @objc private func skipsSpellingInCodeChanged(_ notification: Notification?) {
+        textView.skipsCheckingInCode = settings.skipsSpellingInCode
     }
 
     @objc private func showsLineNumbersChanged(_ notification: Notification) {

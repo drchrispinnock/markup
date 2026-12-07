@@ -15,6 +15,8 @@ final class SettingsWindowController: NSWindowController {
     let crossFileLinksPopUp = NSPopUpButton()
     let hangingBibliographyCheckbox = NSButton(checkboxWithTitle: "Use Leanpub's hanging paragraphs", target: nil,
                                                action: nil)
+    let skipsSpellingInCodeCheckbox = NSButton(checkboxWithTitle: "Turn off the spelling checker in code", target: nil,
+                                               action: nil)
     let quickVariablesCheckbox = NSButton(checkboxWithTitle: "Typing @name@ inserts the variable", target: nil, action: nil)
 
     static let formTitles: [HeadingAnchor.Form: String] = [
@@ -62,6 +64,8 @@ final class SettingsWindowController: NSWindowController {
 
         centersImagesCheckbox.target = self
         centersImagesCheckbox.action = #selector(centersImagesChanged(_:))
+        skipsSpellingInCodeCheckbox.target = self
+        skipsSpellingInCodeCheckbox.action = #selector(skipsSpellingInCodeChanged(_:))
 
         addsHeadingIDsCheckbox.target = self
         addsHeadingIDsCheckbox.action = #selector(headingIDsChanged(_:))
@@ -103,6 +107,7 @@ final class SettingsWindowController: NSWindowController {
             [NSGridCell.emptyContentView, buttons],
             [NSGridCell.emptyContentView, note],
             [NSTextField(labelWithString: "Formatted view:"), centersImagesCheckbox],
+            [NSTextField(labelWithString: "Spelling:"), skipsSpellingInCodeCheckbox],
             [NSTextField(labelWithString: "Heading IDs:"), addsHeadingIDsCheckbox],
             [NSTextField(labelWithString: "Write as:"), headingIDFormPopUp],
             [NSTextField(labelWithString: "Make from:"), headingIDSchemePopUp],
@@ -113,8 +118,8 @@ final class SettingsWindowController: NSWindowController {
             [NSGridCell.emptyContentView, variablesNote],
         ])
         grid.row(at: 3).topPadding = 12
-        grid.row(at: 4).topPadding = 12
-        grid.row(at: 9).topPadding = 12
+        grid.row(at: 5).topPadding = 12
+        grid.row(at: 10).topPadding = 12
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 8
@@ -135,6 +140,7 @@ final class SettingsWindowController: NSWindowController {
         showHeadingIDs()
         quickVariablesCheckbox.state = settings.quickVariables ? .on : .off
         centersImagesCheckbox.state = settings.centersImages ? .on : .off
+        skipsSpellingInCodeCheckbox.state = settings.skipsSpellingInCode ? .on : .off
         hangingBibliographyCheckbox.state = settings.hangingBibliography ? .on : .off
     }
 
@@ -181,6 +187,10 @@ final class SettingsWindowController: NSWindowController {
 
     @objc func centersImagesChanged(_ sender: Any?) {
         settings.centersImages = centersImagesCheckbox.state == .on
+    }
+
+    @objc func skipsSpellingInCodeChanged(_ sender: Any?) {
+        settings.skipsSpellingInCode = skipsSpellingInCodeCheckbox.state == .on
     }
 
     @objc func quickVariablesChanged(_ sender: Any?) {
