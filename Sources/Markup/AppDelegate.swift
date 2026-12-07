@@ -14,9 +14,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.make()
         DevelopmentIcon.install()
-        reopenProjects()
-        reopenDocuments()
+        // A file opened from the Finder to launch the app opens (through
+        // NSDocumentController, not this delegate) while the windows from
+        // last time are being reopened, and they would cover it. So once
+        // they're all open, any other document is brought forward.
+        let reopening = DispatchGroup()
+        reopenProjects(group: reopening)
+        reopenDocuments(group: reopening)
+        reopening.notify(queue: .main) {
+            MainActor.assumeIsolated { self.bringForwardDocuments(notIn: self.reopenedFiles) }
+        }
         NSApp.activate()
+    }
+
+    /// The files opened again at launch.
+    private var reopenedFiles: Set<URL> {
+        Set((settings.openDocuments + settings.openProjects.compactMap(\.file)).map(\.standardizedFileURL))
+    }
+
+    /// Brings forward the windows of the open documents not among `files`.
+    private func bringForwardDocuments(notIn files: Set<URL>) {
+        for document in NSDocumentController.shared.documents {
+            guard let url = document.fileURL?.standardizedFileURL, !files.contains(url) else { continue }
+            if document.windowControllers.isEmpty {
+                document.showWindows()
+            } else {
+                // showWindows leaves the reopened window key, in front.
+                document.windowControllers.forEach { $0.window?.makeKeyAndOrderFront(nil) }
+            }
+        }
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
@@ -43,19 +69,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opens the files that were open in windows of their own at quit,
     /// skipping files that have gone. The frontmost is opened last, so it
     /// ends up in front.
-    func reopenDocuments() {
+    func reopenDocuments(group: DispatchGroup? = nil) {
         for file in settings.openDocuments.reversed() where Self.exists(file, isFolder: false) {
-            NSDocumentController.shared.openDocument(withContentsOf: file, display: true) { _, _, _ in }
+            group?.enter()
+            NSDocumentController.shared.openDocument(withContentsOf: file, display: true) { _, _, _ in group?.leave() }
         }
     }
 
     /// Opens the projects that were open at quit, with the files they showed,
     /// skipping folders and files that have gone.
-    func reopenProjects() {
+    func reopenProjects(group: DispatchGroup? = nil) {
         for saved in settings.openProjects where Self.exists(saved.folder, isFolder: true) {
             let project = openProject(at: saved.folder)
             if let file = saved.file, Self.exists(file, isFolder: false) {
-                project.open(file)
+                group?.enter()
+                project.open(file, finally: { group?.leave() })
             }
         }
     }

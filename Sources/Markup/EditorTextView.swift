@@ -34,6 +34,23 @@ final class EditorTextView: NSTextView {
 
     private var isObservingCheckingDefaults = false
 
+    /// False while the text is Markdown source (the Markdown view of a
+    /// Markdown file), where markers and code would be marked as misspelt:
+    /// spelling and grammar aren't checked then, whatever the settings say,
+    /// and the Edit menu's toggles change the settings for the other view.
+    var checksSpelling = true {
+        didSet {
+            guard checksSpelling != oldValue else { return }
+            applyCheckingDefaults()
+        }
+    }
+
+    private static let checkingKeys: [Selector: String] = [
+        #selector(toggleContinuousSpellChecking(_:)): checkSpellingKey,
+        #selector(toggleGrammarChecking(_:)): checkGrammarKey,
+        #selector(toggleAutomaticSpellingCorrection(_:)): correctSpellingKey,
+    ]
+
     /// Sets spelling and grammar checking from `checkingDefaults`. Spelling
     /// and grammar are checked by default. Automatic correction is off by
     /// default, because it changes words as you type.
@@ -43,9 +60,9 @@ final class EditorTextView: NSTextView {
             Self.checkGrammarKey: true,
             Self.correctSpellingKey: false,
         ])
-        isContinuousSpellCheckingEnabled = checkingDefaults.bool(forKey: Self.checkSpellingKey)
-        isGrammarCheckingEnabled = checkingDefaults.bool(forKey: Self.checkGrammarKey)
-        isAutomaticSpellingCorrectionEnabled = checkingDefaults.bool(forKey: Self.correctSpellingKey)
+        isContinuousSpellCheckingEnabled = checksSpelling && checkingDefaults.bool(forKey: Self.checkSpellingKey)
+        isGrammarCheckingEnabled = checksSpelling && checkingDefaults.bool(forKey: Self.checkGrammarKey)
+        isAutomaticSpellingCorrectionEnabled = checksSpelling && checkingDefaults.bool(forKey: Self.correctSpellingKey)
 
         if !isObservingCheckingDefaults {
             isObservingCheckingDefaults = true
@@ -63,18 +80,36 @@ final class EditorTextView: NSTextView {
     // own setting, so save it and tell the other editors.
 
     override func toggleContinuousSpellChecking(_ sender: Any?) {
+        guard checksSpelling else { return toggleCheckingDefault(Self.checkSpellingKey) }
         super.toggleContinuousSpellChecking(sender)
         saveCheckingDefaults()
     }
 
     override func toggleGrammarChecking(_ sender: Any?) {
+        guard checksSpelling else { return toggleCheckingDefault(Self.checkGrammarKey) }
         super.toggleGrammarChecking(sender)
         saveCheckingDefaults()
     }
 
     override func toggleAutomaticSpellingCorrection(_ sender: Any?) {
+        guard checksSpelling else { return toggleCheckingDefault(Self.correctSpellingKey) }
         super.toggleAutomaticSpellingCorrection(sender)
         saveCheckingDefaults()
+    }
+
+    /// Without checking, a toggle changes the setting alone.
+    private func toggleCheckingDefault(_ key: String) {
+        checkingDefaults.set(!checkingDefaults.bool(forKey: key), forKey: key)
+        NotificationCenter.default.post(name: .markupCheckingDefaultsChanged, object: checkingDefaults)
+    }
+
+    // Without checking, the toggles are ticked as the settings are.
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if !checksSpelling, let action = item.action, let key = Self.checkingKeys[action] {
+            item.state = checkingDefaults.bool(forKey: key) ? .on : .off
+            return true
+        }
+        return super.validateMenuItem(item)
     }
 
     private func saveCheckingDefaults() {

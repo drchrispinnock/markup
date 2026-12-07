@@ -43,6 +43,7 @@ extension EditorViewController {
 
         textView.breakUndoCoalescing()
         isShowingMarkdown = showMarkdown
+        textView.checksSpelling = !showMarkdown
         if showMarkdown {
             storage.setAttributedString(NSAttributedString(string: markdown, attributes: Self.markdownAttributes))
             resetLinkCheck()
@@ -70,6 +71,21 @@ extension EditorViewController {
         moveCaret(to: caret)
         updateForSelection()
         view.window?.makeFirstResponder(textView)
+    }
+
+    /// Shows `markdown`, the file as read again from disk, in the view shown,
+    /// with the caret on the same line. Undo steps refer to the old text, so
+    /// they go.
+    func reload(markdown: String) {
+        let caret = caretPosition()
+        if isShowingMarkdown && !isPlainText {
+            storage.setAttributedString(NSAttributedString(string: markdown, attributes: Self.markdownAttributes))
+        } else {
+            load(markdown: markdown)
+        }
+        undoManager?.removeAllActions()
+        moveCaret(to: caret)
+        updateForSelection()
     }
 
     /// The caret's Markdown line number, and its distance from the end of

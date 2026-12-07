@@ -865,6 +865,37 @@ import Testing
         _ = textView.validateMenuItem(grammar)
         #expect(grammar.state == .off)
     }
+
+    @Test func markdownViewIsNotChecked() {
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let textView = makeEditor()
+        let editor = textView.delegate as! EditorViewController
+        editor.setShowingMarkdown(true)
+        #expect(!textView.isContinuousSpellCheckingEnabled)
+        #expect(!textView.isGrammarCheckingEnabled)
+
+        // The menu shows and changes the settings, without checking here.
+        let grammar = NSMenuItem(title: "", action: #selector(NSTextView.toggleGrammarChecking(_:)), keyEquivalent: "")
+        _ = textView.validateMenuItem(grammar)
+        #expect(grammar.state == .on)
+        textView.toggleGrammarChecking(grammar)
+        #expect(!defaults.bool(forKey: EditorTextView.checkGrammarKey))
+        #expect(!textView.isGrammarCheckingEnabled)
+        _ = textView.validateMenuItem(grammar)
+        #expect(grammar.state == .off)
+
+        editor.setShowingMarkdown(false)
+        #expect(textView.isContinuousSpellCheckingEnabled)
+        #expect(!textView.isGrammarCheckingEnabled)
+    }
+
+    @Test func plainTextIsChecked() {
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let editor = EditorViewController(plainText: true)
+        _ = editor.view
+        editor.textView.checkingDefaults = defaults
+        #expect(editor.textView.isContinuousSpellCheckingEnabled)
+    }
 }
 
 @MainActor

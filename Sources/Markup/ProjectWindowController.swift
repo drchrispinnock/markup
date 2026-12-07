@@ -119,9 +119,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// Opens the file at `url` and shows it, then calls `then`. A file
     /// already open in a window of its own is brought to the front there
-    /// instead.
-    func open(_ url: URL, then: ((MarkdownDocument) -> Void)? = nil) {
+    /// instead. `finally` is called once it's done, whether or not it opened.
+    func open(_ url: URL, then: ((MarkdownDocument) -> Void)? = nil, finally: (() -> Void)? = nil) {
         NSDocumentController.shared.openDocument(withContentsOf: url, display: false) { [weak self] document, _, error in
+            defer { finally?() }
             guard let self else { return }
             if let document = document as? MarkdownDocument {
                 show(document)

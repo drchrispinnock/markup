@@ -132,6 +132,89 @@ final class MarkdownDocument: NSDocument {
         }
     }
 
+    // MARK: - Changes made by other apps
+
+    /// Reading the file again shows it in the editor too.
+    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
+        try super.revert(toContentsOf: url, ofType: typeName)
+        editorIfLoaded?.reload(markdown: markdown)
+    }
+
+    // NSDocument is the file's presenter, so it hears of changes other apps
+    // (or another Mac, through iCloud) make, though not of its own saves.
+    nonisolated override func presentedItemDidChange() {
+        super.presentedItemDidChange()
+        DispatchQueue.main.async { [self] in
+            MainActor.assumeIsolated { fileDidChange() }
+        }
+    }
+
+    /// Whether the user is being asked what to do about a change on disk.
+    private var isAskingAboutChange = false
+
+    /// Shows the alert about a change on disk and calls back with the button
+    /// chosen. Tests replace it.
+    var askAboutChange: (NSAlert, NSWindow?, @escaping (NSApplication.ModalResponse) -> Void) -> Void = { alert, window, respond in
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: respond)
+        } else {
+            respond(alert.runModal())
+        }
+    }
+
+    /// The file was changed by something else: without unsaved changes it is
+    /// read again; with them the user chooses between keeping theirs (saving
+    /// over the file), the file's (discarding theirs) or both (saving theirs
+    /// as a new file).
+    func fileDidChange() {
+        guard !isAskingAboutChange, let fileURL, let fileType,
+              // Not URL's resource values, which are cached.
+              let modified = try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date,
+              modified != fileModificationDate
+        else { return }
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        let text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n")
+        if text == currentMarkdown {
+            // Touched, or changed to what is shown: nothing to do.
+            fileModificationDate = modified
+            return
+        }
+        guard isDocumentEdited else {
+            revertToFile(fileURL, ofType: fileType)
+            return
+        }
+        isAskingAboutChange = true
+        let alert = NSAlert()
+        alert.messageText = "“\(displayName ?? fileURL.lastPathComponent)” has been changed by another application."
+        alert.informativeText = "You have unsaved changes. Keep yours and overwrite the file, discard yours "
+            + "and show the file as it is now, or save yours as a new file."
+        alert.addButton(withTitle: "Overwrite")
+        alert.addButton(withTitle: "Discard Changes")
+        alert.addButton(withTitle: "Save As…")
+        let respond = { [self] (response: NSApplication.ModalResponse) in
+            isAskingAboutChange = false
+            switch response {
+            case .alertFirstButtonReturn:
+                // Saving over a file changed since it was read asks again.
+                fileModificationDate = modified
+                save(nil)
+            case .alertSecondButtonReturn:
+                revertToFile(fileURL, ofType: fileType)
+            default:
+                saveAs(nil)
+            }
+        }
+        askAboutChange(alert, editorIfLoaded?.view.window, respond)
+    }
+
+    private func revertToFile(_ url: URL, ofType type: String) {
+        do {
+            try revert(toContentsOf: url, ofType: type)
+        } catch {
+            presentError(error)
+        }
+    }
+
     // Project windows mark the files with unsaved changes.
     override func updateChangeCount(_ change: NSDocument.ChangeType) {
         super.updateChangeCount(change)
