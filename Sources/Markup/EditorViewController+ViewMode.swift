@@ -208,6 +208,9 @@ extension EditorViewController: NSMenuItemValidation {
         case #selector(toggleHighlight(_:)):
             menuItem.state = isOn(.highlight) ? .on : .off
             return !isShowingMarkdown
+        case #selector(toggleUnderline(_:)):
+            menuItem.state = isOn(.underline) ? .on : .off
+            return !isShowingMarkdown
         case #selector(insertTable(_:)):
             return !isShowingMarkdown
         case #selector(editLink(_:)), #selector(insertCrossLink(_:)), #selector(insertImage(_:)):

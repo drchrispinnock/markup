@@ -130,4 +130,31 @@ import Testing
         step { editor.insertLeanpubDivision(item) }
         #expect(editor.markdown == "One\n* * *")
     }
+
+    // MARK: - Underline
+
+    @Test func underlineLoadsShowsAndSaves() {
+        editor.load(markdown: "An _underlined_ word, and snake_case")
+        #expect(textView.string == "An underlined word, and snake_case")
+        #expect(storage.attribute(.inlineUnderline, at: 3, effectiveRange: nil) != nil)
+        #expect(storage.attribute(.underlineStyle, at: 3, effectiveRange: nil) != nil)
+        #expect(storage.attribute(.underlineStyle, at: 0, effectiveRange: nil) == nil)
+        #expect(editor.markdown == "An _underlined_ word, and snake_case")
+    }
+
+    @Test func typedUnderscoresUnderline() {
+        type("a _b_ c and snake_case_x")
+        #expect(textView.string == "a b c and snake_case_x")
+        #expect(storage.attribute(.inlineUnderline, at: 2, effectiveRange: nil) != nil)
+        #expect(editor.markdown == "a _b_ c and snake_case_x")
+    }
+
+    @Test func formatUnderlineToggles() {
+        editor.load(markdown: "word")
+        textView.setSelectedRange(NSRange(location: 0, length: 4))
+        step { editor.toggleUnderline(nil) }
+        #expect(editor.markdown == "_word_")
+        step { editor.toggleUnderline(nil) }
+        #expect(editor.markdown == "word")
+    }
 }

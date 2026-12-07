@@ -59,6 +59,8 @@ enum MainMenu {
         let formatMenu = NSMenu(title: "Format")
         formatMenu.addItem(withTitle: "Bold", action: #selector(EditorViewController.toggleBold(_:)), keyEquivalent: "b")
         formatMenu.addItem(withTitle: "Italic", action: #selector(EditorViewController.toggleItalic(_:)), keyEquivalent: "i")
+        formatMenu.addItem(withTitle: "Underline", action: #selector(EditorViewController.toggleUnderline(_:)),
+                           keyEquivalent: "u")
         formatMenu.addItem(withTitle: "Strikethrough",
                            action: #selector(EditorViewController.toggleStrikethrough(_:)), keyEquivalent: "X")
         formatMenu.addItem(withTitle: "Code", action: #selector(EditorViewController.toggleCode(_:)), keyEquivalent: "e")

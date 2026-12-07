@@ -294,14 +294,14 @@ extension EditorViewController {
 
     /// Replaces typed or pasted inline styles that the edit touched, or that
     /// the edit was typed just after, with styled text. A just-typed closing
-    /// delimiter (asterisk, tilde, backtick, caret or equals sign) waits for
+    /// delimiter (asterisk, tilde, backtick, caret, equals sign or underscore) waits for
     /// the next character: an asterisk may be the first of two, and the next
     /// character shouldn't take the style.
     private func convertEmphasis(in line: NSRange, after edit: NSRange) {
         let contents = contentsRange(of: line)
         let string = storage.string as NSString
         let typedDelimiter = edit.length == 1 && NSMaxRange(edit) <= string.length
-            && "*~`^=".utf16.contains(string.character(at: edit.location))
+            && "*~`^=_".utf16.contains(string.character(at: edit.location))
         let found = InlineMarkdown.emphases(in: string.substring(with: contents)).map { emphasis in
             (opening: NSRange(location: contents.location + emphasis.opening.lowerBound, length: emphasis.opening.count),
              closing: NSRange(location: contents.location + emphasis.closing.lowerBound, length: emphasis.closing.count),

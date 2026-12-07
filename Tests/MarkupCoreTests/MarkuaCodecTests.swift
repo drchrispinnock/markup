@@ -51,4 +51,36 @@ import Testing
         #expect(MarkuaBlockDelimiter(line: "{asides}") == nil)
         #expect(MarkuaBlockDelimiter(line: "{mainmatter}") == nil)
     }
+
+    // MARK: - Underscores
+
+    @Test func underscoresUnderlineAndBolden() {
+        #expect(InlineMarkdown.spans(in: "_u_ __b__ ___bu___") == [
+            InlineSpan("u", styles: [.underline]), InlineSpan(" "), InlineSpan("b", styles: [.bold]), InlineSpan(" "),
+            InlineSpan("bu", styles: [.bold, .underline]),
+        ])
+        #expect(InlineMarkdown.spans(in: "_***all***_") == [InlineSpan("all", styles: [.bold, .italic, .underline])])
+    }
+
+    @Test func underscoresInsideWordsAreText() {
+        for text in ["snake_case_name", "a_b", "file_1.txt and x_2"] {
+            #expect(InlineMarkdown.spans(in: text) == [InlineSpan(text)], "\(text)")
+        }
+    }
+
+    @Test func underlineIsWrittenWithUnderscores() {
+        #expect(InlineMarkdown.markdown(for: [InlineSpan("u", styles: [.underline])]) == "_u_")
+        #expect(InlineMarkdown.markdown(for: [InlineSpan("x", styles: [.underline, .bold])]) == "_**x**_")
+        #expect(InlineMarkdown.markdown(for: [InlineSpan("snake_case")]) == "snake_case")
+        // Literal underscores that would underline are escaped.
+        let literal = [InlineSpan("_not_ underlined")]
+        let written = InlineMarkdown.markdown(for: literal)
+        #expect(written != "_not_ underlined")
+        #expect(InlineMarkdown.spans(in: written) == literal)
+    }
+
+    @Test func boldFromUnderscoresIsWrittenWithAsterisks() {
+        let lines = MarkdownCodec.lines(fromMarkdown: "a __b__ c")
+        #expect(InlineMarkdown.markdown(for: InlineMarkdown.spans(in: lines[0].text)) == "a **b** c")
+    }
 }

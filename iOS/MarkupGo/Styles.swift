@@ -24,6 +24,7 @@ extension NSAttributedString.Key {
     static let inlineSubscript = NSAttributedString.Key("MarkupInlineSubscript")
     static let inlineSuperscript = NSAttributedString.Key("MarkupInlineSuperscript")
     static let inlineHighlight = NSAttributedString.Key("MarkupInlineHighlight")
+    static let inlineUnderline = NSAttributedString.Key("MarkupInlineUnderline")
     /// A link's destination, a String, on the characters of its text.
     static let markdownLink = NSAttributedString.Key("MarkupLink")
 
@@ -56,6 +57,7 @@ extension InlineStyle {
         case .subscript: .inlineSubscript
         case .superscript: .inlineSuperscript
         case .highlight: .inlineHighlight
+        case .underline: .inlineUnderline
         }
     }
 
@@ -191,7 +193,7 @@ extension NSMutableAttributedString {
                 let link = attributes[.markdownLink] as? String
                 look[.font] = style.font(for: styles)
                 look[.foregroundColor] = link == nil ? UIColor.label : InlineStyle.linkColor
-                look[.underlineStyle] = link == nil ? nil : NSUnderlineStyle.single.rawValue
+                look[.underlineStyle] = link == nil && !styles.contains(.underline) ? nil : NSUnderlineStyle.single.rawValue
                 look[.strikethroughStyle] = styles.contains(.strikethrough) ? NSUnderlineStyle.single.rawValue : nil
                 look[.backgroundColor] = styles.contains(.highlight) ? InlineStyle.highlightColor
                     : styles.contains(.code) ? InlineStyle.codeBackground : nil

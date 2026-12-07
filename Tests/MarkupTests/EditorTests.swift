@@ -1542,7 +1542,7 @@ import Testing
 
     @Test func buttonsAndMenuAreOffInTheMarkdownView() {
         let format = MainMenu.make().items.first { $0.title == "Format" }!.submenu!
-        let bold = format.items[0], italic = format.items[1], strike = format.items[2]
+        let bold = format.items[0], italic = format.items[1], strike = format.items[3]
         #expect(bold.keyEquivalent == "b" && italic.keyEquivalent == "i" && strike.keyEquivalent == "X")
         #expect(editor.validateMenuItem(bold) && editor.validateMenuItem(strike))
         editor.setShowingMarkdown(true)

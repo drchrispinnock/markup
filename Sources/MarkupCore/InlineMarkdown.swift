@@ -9,9 +9,12 @@ public enum InlineStyle: CaseIterable, Sendable {
     case `subscript`
     case superscript
     case highlight
+    /// Markua's underline, `_underline_`.
+    case underline
 
     /// The delimiter written on each side: `**bold**`, `*italic*`,
-    /// `~~strikethrough~~`, `` `code` ``, `H~2~O`, `x^2^`, `==highlight==`.
+    /// `~~strikethrough~~`, `` `code` ``, `H~2~O`, `x^2^`, `==highlight==`,
+    /// `_underline_`.
     /// Code needs more
     /// backticks if its text has some.
     public var delimiter: String {
@@ -23,6 +26,7 @@ public enum InlineStyle: CaseIterable, Sendable {
         case .subscript: "~"
         case .superscript: "^"
         case .highlight: "=="
+        case .underline: "_"
         }
     }
 }
@@ -54,6 +58,7 @@ public struct InlineSpan: Equatable, Sendable {
     public var `subscript`: Bool { styles.contains(.subscript) }
     public var superscript: Bool { styles.contains(.superscript) }
     public var highlight: Bool { styles.contains(.highlight) }
+    public var underline: Bool { styles.contains(.underline) }
 }
 
 /// Bold, italic, strikethrough, code, subscript and superscript within a
@@ -78,7 +83,10 @@ public struct InlineSpan: Equatable, Sendable {
 /// Subscript (`~`) and superscript (`^`) are as in Pandoc: they may be inside
 /// a word, and the text between can't contain whitespace (except within
 /// code or an image), so `x^2 + y^2` and `a ~ b ~ c` stay as they are.
-/// Underscores aren't read as emphasis.
+/// Underscores are Markua's: one underlines, `_underline_`, two make bold,
+/// `__bold__` (written back as `**bold**`), and three both. As in
+/// CommonMark, a run of underscores can't open or close inside a word, so
+/// `snake_case_name` stays as it is.
 ///
 /// A link's text is read on its own, so emphasis inside it pairs up inside
 /// it, and it can't hold another link. Code spans take precedence over its
@@ -131,14 +139,22 @@ public enum InlineMarkdown {
     private static let backtick = UInt16(UInt8(ascii: "`"))
     private static let caret = UInt16(UInt8(ascii: "^"))
     private static let equals = UInt16(UInt8(ascii: "="))
+    private static let underscore = UInt16(UInt8(ascii: "_"))
     private static let openBracket = UInt16(UInt8(ascii: "["))
     private static let closeBracket = UInt16(UInt8(ascii: "]"))
-    private static let escapable = [star, tilde, backtick, caret, equals, openBracket, closeBracket]
+    private static let escapable = [star, tilde, backtick, caret, equals, underscore, openBracket, closeBracket]
     private static let space = UInt16(UInt8(ascii: " "))
     private static let backslash = UInt16(UInt8(ascii: "\\"))
 
     private static func isWhitespace(_ unit: UInt16) -> Bool {
         unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D
+    }
+
+    /// Whether `unit` is part of a word, which an underscore next to it
+    /// can't open or close emphasis in.
+    private static func isWordCharacter(_ unit: UInt16) -> Bool {
+        guard let scalar = Unicode.Scalar(unit) else { return true }
+        return scalar.properties.isAlphabetic || ("0"..."9").contains(scalar)
     }
 
     private enum Token {
@@ -224,14 +240,14 @@ public enum InlineMarkdown {
                 links.append(Link(range: index..<end, text: textRange, destination: destination))
                 isTextWhitespace.replaceSubrange(index..<end, with: repeatElement(false, count: end - index))
                 index = end
-            } else if [star, tilde, caret, equals].contains(unit) {
+            } else if [star, tilde, caret, equals, underscore].contains(unit) {
                 var end = index
                 while end < units.count, units[end] == unit { end += 1 }
                 // Up to three tildes mark strikethrough and subscript, only
                 // a single caret superscript, and only two equals signs
                 // highlight.
                 let isDelimiter = switch unit {
-                case star: true
+                case star, underscore: true
                 case tilde: end - index <= 3
                 case caret: end - index == 1
                 default: end - index == 2
@@ -243,9 +259,14 @@ public enum InlineMarkdown {
                 }
                 let before = index > 0 ? units[index - 1] : nil
                 let after = end < units.count ? units[end] : nil
+                var canOpen = after.map { !isWhitespace($0) } ?? false
+                var canClose = before.map { !isWhitespace($0) } ?? false
+                if unit == underscore {
+                    canOpen = canOpen && !(before.map(isWordCharacter) ?? false)
+                    canClose = canClose && !(after.map(isWordCharacter) ?? false)
+                }
                 tokens.append(.delimiter(character: unit, lo: index, hi: end, length: end - index,
-                                         canOpen: after.map { !isWhitespace($0) } ?? false,
-                                         canClose: before.map { !isWhitespace($0) } ?? false))
+                                         canOpen: canOpen, canClose: canClose))
                 index = end
             } else {
                 appendText([unit])
@@ -278,8 +299,9 @@ public enum InlineMarkdown {
                 // The rule of 3: an asterisk run that can both open and
                 // close doesn't match one whose combined length is a
                 // multiple of 3, unless both lengths are.
-                return character != star || !((canOpen || openerCanClose) && (length + openerLength) % 3 == 0
-                                               && !(length % 3 == 0 && openerLength % 3 == 0))
+                return (character != star && character != underscore)
+                    || !((canOpen || openerCanClose) && (length + openerLength) % 3 == 0
+                         && !(length % 3 == 0 && openerLength % 3 == 0))
             }) {
                 let opener = openers[position]
                 guard case .delimiter(_, let openerLo, var openerHi, let openerLength, let openerCanOpen,
@@ -289,6 +311,7 @@ public enum InlineMarkdown {
                 case tilde: used == 2 ? .strikethrough : .subscript
                 case caret: .superscript
                 case equals: .highlight
+                case underscore: used == 2 ? .bold : .underline
                 default: used == 2 ? .bold : .italic
                 }
                 emphases.append(Emphasis(opening: openerHi - used..<openerHi, closing: lo..<lo + used, style: style))
@@ -468,8 +491,11 @@ public enum InlineMarkdown {
             // bold and italic, where they start and end together, as in
             // ==~~**this**~~==.
             // Code is written as a whole span, inside the others.
+            // Underline goes outside bold and italic, as in Markua's
+            // _***all three***_.
             let wanted = open.filter { isWanted($0, at: index) }
-                + [InlineStyle.highlight, .strikethrough, .bold, .italic, .superscript, .subscript].filter { isWanted($0, at: index) && !open.contains($0) }
+                + [InlineStyle.highlight, .strikethrough, .underline, .bold, .italic, .superscript, .subscript]
+                    .filter { isWanted($0, at: index) && !open.contains($0) }
             let desired = wanted.enumerated().sorted { a, b in
                 let (endA, endB) = (end(of: a.element, from: index), end(of: b.element, from: index))
                 return endA != endB ? endA > endB : a.offset < b.offset
@@ -486,7 +512,7 @@ public enum InlineMarkdown {
             let unit = units[index]
             if unit.isCode {
                 markdown += codeSpan(unit.text)
-            } else if escaping, !unit.isVerbatim, ["*", "~", "`", "^", "=", "[", "]"].contains(unit.text) {
+            } else if escaping, !unit.isVerbatim, ["*", "~", "`", "^", "=", "_", "[", "]"].contains(unit.text) {
                 markdown += "\\" + unit.text
             } else {
                 markdown += unit.text

@@ -28,6 +28,10 @@ extension EditorViewController {
         toggle(.highlight, actionName: "Highlight")
     }
 
+    @objc func toggleUnderline(_ sender: Any?) {
+        toggle(.underline, actionName: "Underline")
+    }
+
     @objc func toggleSubscript(_ sender: Any?) {
         toggle(.subscript, actionName: "Subscript")
     }
@@ -36,7 +40,8 @@ extension EditorViewController {
         toggle(.superscript, actionName: "Superscript")
     }
 
-    /// The header button for `style`. Highlight has only a menu item.
+    /// The header button for `style`. Highlight and underline have only a
+    /// menu item.
     func button(for style: InlineStyle) -> NSButton? {
         switch style {
         case .bold: boldButton
@@ -45,7 +50,7 @@ extension EditorViewController {
         case .code: codeButton
         case .subscript: subscriptButton
         case .superscript: superscriptButton
-        case .highlight: nil
+        case .highlight, .underline: nil
         }
     }
 

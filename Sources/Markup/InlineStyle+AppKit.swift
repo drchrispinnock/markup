@@ -16,6 +16,8 @@ extension NSAttributedString.Key {
     static let inlineSuperscript = NSAttributedString.Key("MarkupInlineSuperscript")
     /// True on highlighted characters (`==highlight==`).
     static let inlineHighlight = NSAttributedString.Key("MarkupInlineHighlight")
+    /// True on underlined characters (Markua's `_underline_`).
+    static let inlineUnderline = NSAttributedString.Key("MarkupInlineUnderline")
     /// The destination, a String, on the characters of a link's text
     /// (`[text](destination)`).
     static let markdownLink = NSAttributedString.Key("MarkupLink")
@@ -36,6 +38,7 @@ extension InlineStyle {
         case .subscript: .inlineSubscript
         case .superscript: .inlineSuperscript
         case .highlight: .inlineHighlight
+        case .underline: .inlineUnderline
         }
     }
 
@@ -116,7 +119,7 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any {
         attributes[.baselineOffset] = blockStyle.baselineOffset(for: styles)
         attributes[.markdownLink] = link
         attributes[.foregroundColor] = link == nil ? NSColor.textColor : InlineStyle.linkColor
-        attributes[.underlineStyle] = link == nil ? nil : NSUnderlineStyle.single.rawValue
+        attributes[.underlineStyle] = link == nil && !styles.contains(.underline) ? nil : NSUnderlineStyle.single.rawValue
         attributes[.toolTip] = link
         return attributes
     }
@@ -178,8 +181,7 @@ extension NSMutableAttributedString {
             }
             if let link = attributes[.markdownLink] as? String {
                 if attributes[.toolTip] as? String != link {
-                    addAttributes([.foregroundColor: InlineStyle.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue,
-                                   .toolTip: link], range: run)
+                    addAttributes([.foregroundColor: InlineStyle.linkColor, .toolTip: link], range: run)
                 }
             } else if let tag = attributes[.markupTag] as? MarkupTag {
                 if attributes[.toolTip] as? String != tag.toolTip {
@@ -188,8 +190,15 @@ extension NSMutableAttributedString {
             } else if attributes[.toolTip] != nil {
                 // Was a link.
                 addAttribute(.foregroundColor, value: NSColor.textColor, range: run)
-                removeAttribute(.underlineStyle, range: run)
                 removeAttribute(.toolTip, range: run)
+            }
+            // Links and underlined text are underlined.
+            if attributes[.markdownLink] != nil || attributes[.inlineUnderline] != nil {
+                if attributes[.underlineStyle] == nil {
+                    addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: run)
+                }
+            } else if attributes[.underlineStyle] != nil {
+                removeAttribute(.underlineStyle, range: run)
             }
         }
     }
