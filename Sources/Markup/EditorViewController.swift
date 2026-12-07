@@ -539,7 +539,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
             scheduleLinkCheck()
             // Once the layout manager has taken in the edit.
             let edited = editedRange
-            DispatchQueue.main.async { [weak self] in self?.redrawListNumbers(after: edited) }
+            DispatchQueue.main.async { [weak self] in
+                self?.redrawListNumbers(after: edited)
+                self?.redrawFootnotes(after: edited, changeInLength: delta)
+            }
             guard editedMask.contains(.editedCharacters), !isShowingMarkdown, let undoManager,
                   !undoManager.isUndoing, !undoManager.isRedoing else { return }
             for line in lineRanges(in: editedRange) where line.length > 0 {

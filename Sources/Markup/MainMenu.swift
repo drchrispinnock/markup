@@ -79,6 +79,8 @@ enum MainMenu {
         insertMenu.addItem(withTitle: "Table…", action: #selector(EditorViewController.insertTable(_:)), keyEquivalent: "")
         insertMenu.addItem(withTitle: "Image…", action: #selector(EditorViewController.insertImage(_:)), keyEquivalent: "")
         insertMenu.addItem(.separator())
+        insertMenu.addItem(withTitle: "Footnote", action: #selector(EditorViewController.insertFootnote(_:)), keyEquivalent: "")
+        insertMenu.addItem(withTitle: "Endnote", action: #selector(EditorViewController.insertEndnote(_:)), keyEquivalent: "")
         insertMenu.addItem(withTitle: "Variable…", action: #selector(EditorViewController.insertVariable(_:)), keyEquivalent: "")
         insertMenu.addItem(withTitle: "Citation…", action: #selector(EditorViewController.insertCitation(_:)), keyEquivalent: "")
         insertMenu.addItem(withTitle: "Bibliography", action: #selector(EditorViewController.insertBibliography(_:)),

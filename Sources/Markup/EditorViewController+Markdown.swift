@@ -133,8 +133,12 @@ extension EditorViewController {
                 !tags.contains { $0.range.overlaps(image.range) } && !comments.contains { $0.overlaps(image.range) }
                     && !htmlTags.contains { $0.range.overlaps(image.range) }
             }
+            let footnotes = Footnote.footnotes(in: span.text).filter { note in
+                !(tags.map(\.range) + comments + htmlTags.map(\.range) + images.map(\.range)).contains { $0.overlaps(note.range) }
+            }
             let wholes = tags.map { ($0.range, Whole.tag($0.tag)) } + comments.map { ($0, Whole.comment) }
                 + htmlTags.map { ($0.range, Whole.html($0.tag)) } + images.map { ($0.range, Whole.image($0.image)) }
+                + footnotes.map { ($0.range, Whole.footnote) }
             for (whole, kind) in wholes.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
                 let range = NSRange(location: whole.lowerBound, length: whole.count)
                 let markdown = (span.text as NSString).substring(with: range)
@@ -144,6 +148,8 @@ extension EditorViewController {
                     spanText.replaceCharacters(in: range, with: tag.attachmentString(attributes: attributes))
                 case .comment:
                     spanText.replaceCharacters(in: range, with: HTMLComment.attachmentString(markdown: markdown, attributes: attributes))
+                case .footnote:
+                    spanText.replaceCharacters(in: range, with: Footnote.attachmentString(markdown: markdown, attributes: attributes))
                 case .image(let image):
                     spanText.replaceCharacters(in: range, with: image.attachmentString(markdown: markdown, attributes: attributes,
                                                                                        folders: imageFolders))
@@ -169,6 +175,7 @@ extension EditorViewController {
         case comment
         case image(MarkdownImage)
         case html(HTMLTag)
+        case footnote
     }
 
     var markdown: String {
@@ -239,7 +246,8 @@ extension EditorViewController {
         storage.enumerateAttributes(in: range) { attributes, run, _ in
             // Adjacent copies of the same tag, image or comment form one run.
             let markdown = (attributes[.markupTag] as? MarkupTag)?.markdown
-                ?? (attributes[.markdownImage] ?? attributes[.markdownComment] ?? attributes[.markdownHTML]) as? String
+                ?? (attributes[.markdownImage] ?? attributes[.markdownComment] ?? attributes[.markdownHTML]
+                    ?? attributes[.markdownFootnote]) as? String
             text += markdown.map { String(repeating: $0, count: run.length) } ?? string.substring(with: run)
         }
         return text

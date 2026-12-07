@@ -215,7 +215,8 @@ extension EditorViewController: NSMenuItemValidation {
             return !isShowingMarkdown
         case #selector(editLink(_:)), #selector(insertCrossLink(_:)), #selector(insertImage(_:)):
             return !isShowingMarkdown
-        case #selector(insertVariable(_:)), #selector(insertCitation(_:)), #selector(insertLeanpubDivision(_:)):
+        case #selector(insertVariable(_:)), #selector(insertCitation(_:)), #selector(insertLeanpubDivision(_:)),
+             #selector(insertFootnote(_:)), #selector(insertEndnote(_:)):
             return !isShowingMarkdown && !isPlainText
         case #selector(fixHeadingIDs(_:)):
             return !isPlainText

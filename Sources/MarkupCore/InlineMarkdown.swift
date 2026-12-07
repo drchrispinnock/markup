@@ -171,7 +171,7 @@ public enum InlineMarkdown {
     }
 
     /// The parts of `text` that are kept whole, in order: tags, then
-    /// comments, then HTML tags (`HTMLTag`), then images. Tags come first,
+    /// comments, then HTML tags (`HTMLTag`), then images, then footnotes. Tags come first,
     /// since theirs are comments, and comments next: an image inside one is
     /// part of it.
     static func wholeRanges(in text: String) -> [Range<Int>] {
@@ -179,6 +179,7 @@ public enum InlineMarkdown {
         wholes += HTMLComment.ranges(in: text).filter { comment in !wholes.contains { $0.overlaps(comment) } }
         wholes += HTMLTag.tags(in: text).map(\.range).filter { tag in !wholes.contains { $0.overlaps(tag) } }
         wholes += MarkdownImage.images(in: text).map(\.range).filter { image in !wholes.contains { $0.overlaps(image) } }
+        wholes += Footnote.footnotes(in: text).map(\.range).filter { note in !wholes.contains { $0.overlaps(note) } }
         return wholes.sorted { $0.lowerBound < $1.lowerBound }
     }
 

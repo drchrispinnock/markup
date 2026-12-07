@@ -195,4 +195,60 @@ import Testing
         type("second")
         #expect(editor.markdown == "a. first\nb. second")
     }
+
+    // MARK: - Footnotes
+
+    private func isFootnote(at index: Int) -> Bool {
+        storage.attribute(.markdownFootnote, at: index, effectiveRange: nil) != nil
+    }
+
+    @Test func footnotesLoadNumberedAndSaveAsWritten() {
+        let markdown = "One.[^b] Two.[^a] Again.[^b] End.[^^z]\n\n[^a]: Note A.\n[^b]: Note B."
+        editor.load(markdown: markdown)
+        #expect(textView.string == "One.\u{FFFC} Two.\u{FFFC} Again.\u{FFFC} End.\u{FFFC}\n\n\u{FFFC}Note A.\n\u{FFFC}Note B.")
+        #expect(storage.footnoteNumber(at: 4) == "1")
+        #expect(storage.footnoteNumber(at: 10) == "2")
+        #expect(storage.footnoteNumber(at: 18) == "1")
+        #expect(storage.footnoteNumber(at: 24) == "1")
+        // Definitions show their reference's number.
+        #expect(storage.footnoteNumber(at: 27) == "2")
+        #expect(storage.footnoteNumber(at: 36) == "1")
+        #expect(editor.markdown == markdown)
+    }
+
+    @Test func typedReferencesAndDefinitionsConvert() {
+        type("Text[^1] more")
+        #expect(textView.string == "Text\u{FFFC} more")
+        press(#selector(NSResponder.insertNewline(_:)))
+        type("[^1]: The note")
+        #expect(isFootnote(at: 11))
+        #expect(textView.string.hasSuffix("\u{FFFC}The note"))
+        #expect(editor.markdown == "Text[^1] more\n[^1]: The note")
+    }
+
+    @Test func insertFootnoteAddsReferenceAndDefinition() {
+        editor.load(markdown: "Para one.\n\nPara two.[^1]\n\n[^1]: Old.")
+        textView.setSelectedRange(NSRange(location: 9, length: 0))
+        step { editor.insertFootnote(nil) }
+        #expect(editor.markdown == "Para one.[^2]\n\nPara two.[^1]\n\n[^1]: Old.\n\n[^2]: ")
+        document.undoManager?.undo()
+        #expect(editor.markdown == "Para one.\n\nPara two.[^1]\n\n[^1]: Old.")
+        document.undoManager?.redo()
+        textView.setSelectedRange(NSRange(location: storage.length, length: 0))
+        type("New.")
+        #expect(editor.markdown == "Para one.[^2]\n\nPara two.[^1]\n\n[^1]: Old.\n\n[^2]: New.")
+    }
+
+    @Test func insertEndnoteNumbersEndnotesApart() {
+        editor.load(markdown: "A.[^1]")
+        textView.setSelectedRange(NSRange(location: storage.length, length: 0))
+        step { editor.insertEndnote(nil) }
+        type("E.")
+        #expect(editor.markdown == "A.[^1][^^1]\n\n[^^1]: E.")
+    }
+
+    @Test func copyingWritesTheMarkdown() {
+        editor.load(markdown: "A.[^1]")
+        #expect(editor.plainText(for: NSRange(location: 0, length: storage.length)) == "A.[^1]")
+    }
 }

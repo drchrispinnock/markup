@@ -96,6 +96,7 @@ extension EditorViewController {
             convertImages(in: lineRange(at: location), after: edit)
             convertLinks(in: lineRange(at: location), after: edit)
             convertComments(in: lineRange(at: location), after: edit)
+            convertFootnotes(in: lineRange(at: location), after: edit)
             // After comments, which may hold HTML.
             convertHTMLTags(in: lineRange(at: location), after: edit)
             settleLineBreaks(in: lineRange(at: location))

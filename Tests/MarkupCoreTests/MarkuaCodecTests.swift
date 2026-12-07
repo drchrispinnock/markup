@@ -132,4 +132,22 @@ import Testing
             #expect(MarkdownCodec.lines(fromMarkdown: written) == [line], "\(text)")
         }
     }
+
+    // MARK: - Footnotes
+
+    @Test func footnoteReferencesAndDefinitions() {
+        let found = Footnote.footnotes(in: "[^a]: A note[^1] and [^^end] but not [^ x] or \\[^2]")
+        #expect(found.map(\.footnote) == [Footnote(tag: "a", isDefinition: true), Footnote(tag: "1"),
+                                          Footnote(tag: "end", isEndnote: true)])
+        #expect(found[0].range == 0..<6)
+        #expect(Footnote(markdown: "[^^x]") == Footnote(tag: "x", isEndnote: true))
+        #expect(Footnote(markdown: "[^x] ") == nil)
+    }
+
+    @Test func footnotesAreKeptWholeByTheInlineParser() {
+        #expect(InlineMarkdown.spans(in: "*a*[^1]") == [InlineSpan("a", styles: [.italic]), InlineSpan("[^1]")])
+        // Written back without escaping its brackets or caret.
+        #expect(InlineMarkdown.markdown(for: [InlineSpan("x and [^1]")]) == "x and [^1]")
+        #expect(roundTrips("Text.[^1] More.[^^e]\n\n[^1]: The *note*.\n[^^e]: The end."))
+    }
 }
