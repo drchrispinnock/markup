@@ -42,8 +42,9 @@ enum FormattedText {
                 var attributes = line.list?.attributes ?? line.style.attributes
                 attributes[.headingAnchor] = line.anchor
                 for span in InlineMarkdown.spans(in: line.text) {
-                    text.append(NSAttributedString(string: span.text,
-                                                   attributes: attributes.withInlineStyles(span.styles, link: span.link)))
+                    var spanAttributes = attributes.withInlineStyles(span.styles, link: span.link)
+                    if span.isAutolink { spanAttributes[.autolink] = true }
+                    text.append(NSAttributedString(string: span.text, attributes: spanAttributes))
                 }
                 text.append(NSAttributedString(string: terminator, attributes: attributes))
             }
@@ -136,11 +137,12 @@ enum FormattedText {
         text.enumerateAttributes(in: range) { attributes, run, _ in
             let styles = Set(InlineStyle.allCases.filter { attributes[$0.key] != nil })
             let link = attributes[.markdownLink] as? String
+            let isAutolink = attributes[.autolink] != nil
             let runText = string.substring(with: run)
-            if let last = spans.last, last.styles == styles, last.link == link {
+            if let last = spans.last, last.styles == styles, last.link == link, last.isAutolink == isAutolink {
                 spans[spans.count - 1].text += runText
             } else {
-                spans.append(InlineSpan(runText, styles: styles, link: link))
+                spans.append(InlineSpan(runText, styles: styles, link: link, isAutolink: isAutolink))
             }
         }
         return InlineMarkdown.markdown(for: spans)

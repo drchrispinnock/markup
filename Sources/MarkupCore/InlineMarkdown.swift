@@ -37,11 +37,15 @@ public struct InlineSpan: Equatable, Sendable {
     public var styles: Set<InlineStyle>
     /// Where the text links to: a URL, a file, or any other reference.
     public var link: String?
+    /// Whether the link was written as an automatic link, `<https://x>`,
+    /// its text its destination. Written so again while its text still is.
+    public var isAutolink: Bool
 
-    public init(_ text: String, styles: Set<InlineStyle> = [], link: String? = nil) {
+    public init(_ text: String, styles: Set<InlineStyle> = [], link: String? = nil, isAutolink: Bool = false) {
         self.text = text
         self.styles = styles
         self.link = link
+        self.isAutolink = link != nil && isAutolink
     }
 
     public init(_ text: String, bold: Bool = false, italic: Bool = false, strikethrough: Bool = false,
@@ -107,6 +111,8 @@ public enum InlineMarkdown {
         public var range: Range<Int>
         public var text: Range<Int>
         public var destination: String
+        /// Whether it is an automatic link, `<https://x>`.
+        public var isAutolink = false
     }
 
     public static func spans(in text: String) -> [InlineSpan] {
@@ -143,6 +149,7 @@ public enum InlineMarkdown {
     private static let openBracket = UInt16(UInt8(ascii: "["))
     private static let closeBracket = UInt16(UInt8(ascii: "]"))
     private static let escapable = [star, tilde, backtick, caret, equals, underscore, openBracket, closeBracket]
+    private static let lessThan = UInt16(UInt8(ascii: "<"))
     private static let space = UInt16(UInt8(ascii: " "))
     private static let backslash = UInt16(UInt8(ascii: "\\"))
 
@@ -164,6 +171,8 @@ public enum InlineMarkdown {
         case code([UInt16], opening: Range<Int>, closing: Range<Int>)
         /// A link's text, already read, and its destination.
         case link([InlineSpan], destination: String)
+        /// An automatic link, `<https://x>`: its destination.
+        case autolink(String)
         /// A run of `length` asterisks, tildes, carets or equals signs. Those
         /// not yet used
         /// are lo..<hi.
@@ -203,7 +212,10 @@ public enum InlineMarkdown {
         var index = 0
         while index < units.count {
             let unit = units[index]
-            if unit == backslash, index + 1 < units.count, escapable.contains(units[index + 1]) {
+            // "\<" is an escape only where an automatic link would start, so
+            // "\<br>" keeps its backslash.
+            if unit == backslash, index + 1 < units.count,
+               escapable.contains(units[index + 1]) || (units[index + 1] == lessThan && autolinkEnd(in: units, at: index + 1) != nil) {
                 appendText([units[index + 1]])
                 index += 2
             } else if unit == backtick {
@@ -229,6 +241,12 @@ public enum InlineMarkdown {
                 appendText(units[whole])
                 isTextWhitespace.replaceSubrange(whole, with: repeatElement(false, count: whole.count))
                 index = whole.upperBound
+            } else if unit == lessThan, readsLinks, let end = autolinkEnd(in: units, at: index) {
+                let destination = String(decoding: units[index + 1..<end - 1], as: UTF16.self)
+                tokens.append(.autolink(destination))
+                links.append(Link(range: index..<end, text: index + 1..<end - 1, destination: destination, isAutolink: true))
+                isTextWhitespace.replaceSubrange(index..<end, with: repeatElement(false, count: end - index))
+                index = end
             } else if unit == openBracket, readsLinks, let (textRange, destination, end) = link(in: units, at: index) {
                 let inner = parse(String(decoding: units[textRange], as: UTF16.self), readsLinks: false)
                 tokens.append(.link(inner.spans, destination: destination))
@@ -331,7 +349,8 @@ public enum InlineMarkdown {
         var spans: [InlineSpan] = []
         func append(_ span: InlineSpan) {
             guard !span.text.isEmpty else { return }
-            if let last = spans.last, last.styles == span.styles, last.link == span.link {
+            if let last = spans.last, last.styles == span.styles, last.link == span.link,
+               last.isAutolink == span.isAutolink {
                 spans[spans.count - 1].text += span.text
             } else {
                 spans.append(span)
@@ -348,6 +367,8 @@ public enum InlineMarkdown {
                 for span in inner {
                     append(InlineSpan(span.text, styles: styles.union(span.styles), link: destination))
                 }
+            case .autolink(let destination):
+                append(InlineSpan(destination, styles: styles, link: destination, isAutolink: true))
             case .delimiter(let character, let lo, let hi, _, _, _):
                 append(InlineSpan(String(decoding: Array(repeating: character, count: hi - lo), as: UTF16.self),
                                   styles: styles))
@@ -390,6 +411,30 @@ public enum InlineMarkdown {
         return (start + 1..<index, destination, end)
     }
 
+    /// The offset just past the automatic link whose `<` is at `start`, as
+    /// CommonMark has them: a scheme of 2 to 32 characters (a letter, then
+    /// letters, digits, `+`, `.` or `-`), a colon, then anything but
+    /// spaces, control characters and angle brackets, and `>`.
+    private static func autolinkEnd(in units: [UInt16], at start: Int) -> Int? {
+        func isLetter(_ unit: UInt16) -> Bool { (65...90).contains(unit) || (97...122).contains(unit) }
+        var index = start + 1
+        guard index < units.count, isLetter(units[index]) else { return nil }
+        while index < units.count, isLetter(units[index]) || (48...57).contains(units[index])
+                || [43, 46, 45].contains(units[index]) { index += 1 }
+        guard (2...32).contains(index - start - 1), index < units.count, units[index] == 58 else { return nil }
+        index += 1
+        while index < units.count, units[index] > 32, units[index] != 127, units[index] != lessThan,
+              units[index] != 62 { index += 1 }
+        guard index < units.count, units[index] == 62 else { return nil }
+        return index + 1
+    }
+
+    /// Whether `destination` can be written as an automatic link.
+    static func isAutolink(_ destination: String) -> Bool {
+        let units = Array(("<" + destination + ">").utf16)
+        return autolinkEnd(in: units, at: 0) == units.count
+    }
+
     /// The next run of exactly `length` backticks from `start`.
     private static func closingRun(of length: Int, in units: [UInt16], from start: Int) -> Range<Int>? {
         var index = start
@@ -413,6 +458,7 @@ public enum InlineMarkdown {
         var isVerbatim: Bool
         var styles: Set<InlineStyle>
         var link: String?
+        var isAutolink = false
         var isCode: Bool { styles.contains(.code) }
         var isSpace: Bool { !isVerbatim && !isCode && text.allSatisfy(\.isWhitespace) }
     }
@@ -421,7 +467,8 @@ public enum InlineMarkdown {
         var units: [Unit] = []
         for span in spans {
             guard !span.code else {
-                units.append(Unit(text: span.text, isVerbatim: false, styles: span.styles, link: span.link))
+                units.append(Unit(text: span.text, isVerbatim: false, styles: span.styles, link: span.link,
+                                  isAutolink: span.isAutolink))
                 continue
             }
             let utf16 = Array(span.text.utf16)
@@ -429,14 +476,26 @@ public enum InlineMarkdown {
             let wholes = wholeRanges(in: span.text)
             for whole in wholes + [utf16.count..<utf16.count] {
                 for character in String(decoding: utf16[index..<whole.lowerBound], as: UTF16.self) {
-                    units.append(Unit(text: String(character), isVerbatim: false, styles: span.styles, link: span.link))
+                    units.append(Unit(text: String(character), isVerbatim: false, styles: span.styles, link: span.link,
+                                      isAutolink: span.isAutolink))
                 }
                 if !whole.isEmpty {
                     units.append(Unit(text: String(decoding: utf16[whole], as: UTF16.self), isVerbatim: true,
-                                      styles: span.styles, link: span.link))
+                                      styles: span.styles, link: span.link, isAutolink: span.isAutolink))
                 }
                 index = whole.upperBound
             }
+        }
+        // A link is automatic only if all of it is: text typed into one
+        // makes it an ordinary link.
+        var start = 0
+        while start < units.count {
+            var end = start + 1
+            while end < units.count, units[start].link != nil, units[end].link == units[start].link { end += 1 }
+            if units[start..<end].contains(where: { !$0.isAutolink }) {
+                for index in start..<end { units[index].isAutolink = false }
+            }
+            start = end
         }
         // A style can't start or end with a space, so leave those out.
         // Subscript and superscript can't have any.
@@ -461,10 +520,11 @@ public enum InlineMarkdown {
     private static func merged(_ units: [Unit]) -> [InlineSpan] {
         var spans: [InlineSpan] = []
         for unit in units {
-            if let last = spans.last, last.styles == unit.styles, last.link == unit.link {
+            if let last = spans.last, last.styles == unit.styles, last.link == unit.link,
+               last.isAutolink == unit.isAutolink {
                 spans[spans.count - 1].text += unit.text
             } else {
-                spans.append(InlineSpan(unit.text, styles: unit.styles, link: unit.link))
+                spans.append(InlineSpan(unit.text, styles: unit.styles, link: unit.link, isAutolink: unit.isAutolink))
             }
         }
         return spans
@@ -482,6 +542,18 @@ public enum InlineMarkdown {
             var end = index
             while isWanted(style, at: end) { end += 1 }
             return end
+        }
+        /// Whether the plain text from `index` reads as an automatic link.
+        func startsAutolink(at index: Int) -> Bool {
+            var text = ""
+            var position = index
+            while position < units.count, !units[position].isVerbatim, !units[position].isCode, text.utf16.count < 1000 {
+                text += units[position].text
+                if units[position].text == ">" { break }
+                position += 1
+            }
+            let utf16 = Array(text.utf16)
+            return autolinkEnd(in: utf16, at: 0) == utf16.count
         }
         for index in 0...units.count {
             // The styles that should be open here, the one that lasts
@@ -513,7 +585,8 @@ public enum InlineMarkdown {
             let unit = units[index]
             if unit.isCode {
                 markdown += codeSpan(unit.text)
-            } else if escaping, !unit.isVerbatim, ["*", "~", "`", "^", "=", "_", "[", "]"].contains(unit.text) {
+            } else if escaping, !unit.isVerbatim,
+                      ["*", "~", "`", "^", "=", "_", "[", "]"].contains(unit.text) || (unit.text == "<" && startsAutolink(at: index)) {
                 markdown += "\\" + unit.text
             } else {
                 markdown += unit.text
@@ -536,9 +609,18 @@ public enum InlineMarkdown {
                 continue
             }
             var end = index
-            while end < units.count, units[end].link == link { end += 1 }
+            let isAutolink = units[index].isAutolink
+            while end < units.count, units[end].link == link, units[end].isAutolink == isAutolink { end += 1 }
             var inner = Array(units[index..<end])
             let common = inner.dropFirst().reduce(inner[0].styles) { $0.intersection($1.styles) }.subtracting([.code])
+            // An automatic link whose text is still its destination, with no
+            // styles but those around it, is written so again.
+            if isAutolink, inner.map(\.text).joined() == link, inner.allSatisfy({ $0.styles == common }),
+               Self.isAutolink(link) {
+                result.append(Unit(text: "<" + link + ">", isVerbatim: true, styles: common))
+                index = end
+                continue
+            }
             for position in inner.indices {
                 inner[position].styles.subtract(common)
                 inner[position].link = nil

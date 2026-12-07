@@ -74,6 +74,8 @@ extension EditorViewController {
             guard range.length > 0 else { return }
         }
         changeAttributes(in: range) {
+            // Linked anew, it is written [text](destination).
+            storage.removeAttribute(.autolink, range: range)
             let string = storage.string as NSString
             for index in range.location..<NSMaxRange(range) {
                 let character = NSRange(location: index, length: 1)

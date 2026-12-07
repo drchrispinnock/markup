@@ -186,5 +186,50 @@ import Testing
         let lines = MarkdownCodec.lines(fromMarkdown: "```$\n# not a heading\n- nor a list\n```")
         #expect(lines.allSatisfy { $0.style == .code })
     }
+
+    // MARK: - Tilde fences
+
+    @Test func tildeFencesAreCodeBlocks() {
+        let lines = MarkdownCodec.lines(fromMarkdown: "~~~ruby\nputs 1\n```\n~~~\nAfter")
+        #expect(lines.map(\.style) == [.code, .code, .paragraph])
+        #expect(lines[0].fence == CodeFence(backticks: 3, info: "ruby", character: "~"))
+        #expect(lines[1].text == "```")
+        #expect(roundTrips("~~~ruby\nputs 1\n```\n~~~\nAfter"))
+        #expect(roundTrips("~~~~\n~~~\n~~~~"))
+        // A paragraph that would open one is escaped.
+        let written = MarkdownCodec.markdown(from: [Line(style: .paragraph, text: "~~~"), Line(style: .paragraph, text: "x"),
+                                                    Line(style: .paragraph, text: "~~~")])
+        #expect(MarkdownCodec.lines(fromMarkdown: written).allSatisfy { $0.style == .paragraph })
+    }
+
+    // MARK: - Automatic links
+
+    @Test func automaticLinksAreRead() {
+        #expect(InlineMarkdown.spans(in: "See <https://leanpub.com/x> now") == [
+            InlineSpan("See "), InlineSpan("https://leanpub.com/x", link: "https://leanpub.com/x", isAutolink: true),
+            InlineSpan(" now"),
+        ])
+        // Emphasis inside is literal.
+        #expect(InlineMarkdown.spans(in: "<https://a.com/*x*>").first?.text == "https://a.com/*x*")
+        // Not without a scheme, or with a space.
+        #expect(InlineMarkdown.spans(in: "<a> <x:> <ab:c d>") == [InlineSpan("<a> <x:> <ab:c d>")])
+    }
+
+    @Test func automaticLinksAreWrittenBack() {
+        for markdown in ["See <https://leanpub.com/x> now", "**<https://a.com>**", "[https://a.com](https://a.com)"] {
+            #expect(InlineMarkdown.markdown(for: InlineMarkdown.spans(in: markdown)) == markdown)
+        }
+        // Once its text isn't its destination, it is an ordinary link.
+        #expect(InlineMarkdown.markdown(for: [InlineSpan("site", link: "https://a.com", isAutolink: true)])
+            == "[site](https://a.com)")
+        // Text typed into one makes all of it ordinary.
+        #expect(InlineMarkdown.markdown(for: [InlineSpan("https://a", link: "https://a.com", isAutolink: true),
+                                              InlineSpan("b", link: "https://a.com")]) == "[https://ab](https://a.com)")
+        // Text that would read as one is escaped.
+        #expect(InlineMarkdown.markdown(for: [InlineSpan("<https://a.com>")]) == "\\<https://a.com>")
+        for markdown in ["\\<https://a.com> *x*", "\\<br> <span>"] {
+            #expect(InlineMarkdown.markdown(for: InlineMarkdown.spans(in: markdown)) == markdown)
+        }
+    }
 }
 

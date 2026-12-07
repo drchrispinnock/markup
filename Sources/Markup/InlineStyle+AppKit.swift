@@ -21,6 +21,10 @@ extension NSAttributedString.Key {
     /// The destination, a String, on the characters of a link's text
     /// (`[text](destination)`).
     static let markdownLink = NSAttributedString.Key("MarkupLink")
+    /// True beside `.markdownLink` on a link written as an automatic link,
+    /// `<https://x>`, so it is saved as one while its text is its
+    /// destination.
+    static let autolink = NSAttributedString.Key("MarkupAutolink")
 
     /// Everything that formats text within a line: the inline styles, links
     /// and HTML formatting. Code blocks have none of it.
@@ -118,6 +122,7 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any {
         attributes[.backgroundColor] = InlineStyle.background(for: styles)
         attributes[.baselineOffset] = blockStyle.baselineOffset(for: styles)
         attributes[.markdownLink] = link
+        if link == nil { attributes[.autolink] = nil }
         attributes[.foregroundColor] = link == nil ? NSColor.textColor : InlineStyle.linkColor
         attributes[.underlineStyle] = link == nil && !styles.contains(.underline) ? nil : NSUnderlineStyle.single.rawValue
         attributes[.toolTip] = link

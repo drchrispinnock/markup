@@ -51,21 +51,30 @@ public struct QuotePrefix: Equatable, Sendable {
 /// string after them (usually a language), kept so the block is written back
 /// as it was.
 public struct CodeFence: Hashable, Sendable {
+    /// How many of `character` make the fence.
     public var backticks: Int
     public var info: String
+    /// A backtick, or a tilde, as Markua and CommonMark also allow.
+    public var character: Character
 
-    public init(backticks: Int = 3, info: String = "") {
+    public init(backticks: Int = 3, info: String = "", character: Character = "`") {
         self.backticks = backticks
         self.info = info
+        self.character = character
     }
 
-    /// The fence as typed on a line of its own, such as "```" or "```swift".
+    /// The fence as typed on a line of its own, such as "```", "```swift"
+    /// or "~~~". A backtick fence's info has no backticks.
     public init?(line: some StringProtocol) {
-        let backticks = line.prefix(while: { $0 == "`" }).count
-        let info = line.dropFirst(backticks)
-        guard backticks >= 3, !info.contains("`") else { return nil }
-        self.init(backticks: backticks, info: String(info))
+        guard let character = line.first, character == "`" || character == "~" else { return nil }
+        let count = line.prefix(while: { $0 == character }).count
+        let info = line.dropFirst(count)
+        guard count >= 3, character == "~" || !info.contains("`") else { return nil }
+        self.init(backticks: count, info: String(info), character: character)
     }
+
+    /// The line that closes the block: the fence without its info.
+    public var marker: String { String(repeating: character, count: backticks) }
 }
 
 /// Converts between Markdown and lines. `markdown(from: lines(fromMarkdown: m))`
@@ -80,8 +89,8 @@ public struct CodeFence: Hashable, Sendable {
 ///   to three columns more, is nested in it. Each item keeps the spaces and
 ///   marker it was read with, and one made anew is indented to the text of
 ///   the item it is nested in.
-/// - Lines between an opening fence (three or more backticks, then perhaps a
-///   language) and the next line of exactly that many backticks are code,
+/// - Lines between an opening fence (three or more backticks or tildes, then
+///   perhaps a language) and the next line of exactly that fence are code,
 ///   kept exactly as they are. A fence with no lines before its closing
 ///   line, or none at all, is text.
 /// - A line starting with up to three spaces and ">" is a quote line: its
@@ -231,11 +240,11 @@ public enum MarkdownCodec {
             let texts = lines[index..<end].map(\.text)
             let template = CodeTemplate.comment(for: texts)
             let shown = template == nil ? texts : texts.map(CodeTemplate.values(of:))
-            // A line of exactly the fence's backticks would end the block.
-            while shown.contains(where: { $0 == String(repeating: "`", count: fence.backticks) }) {
+            // A line of exactly the fence would end the block.
+            while shown.contains(where: { $0 == fence.marker }) {
                 fence.backticks += 1
             }
-            let marker = String(repeating: "`", count: fence.backticks)
+            let marker = fence.marker
             if let template { written.append((template, .other)) }
             written.append((marker + fence.info, .other))
             written += shown.map { ($0, .other) }
@@ -347,7 +356,7 @@ public enum MarkdownCodec {
     /// line `opening`: the next line of exactly the fence's backticks, if
     /// there is one and the block has at least one line.
     private static func closingFence(of fence: CodeFence, in lines: [Substring], after opening: Int) -> Int? {
-        let marker = String(repeating: "`", count: fence.backticks)
+        let marker = fence.marker
         guard let end = lines[(opening + 1)...].firstIndex(where: { $0 == marker }), end > opening + 1 else { return nil }
         return end
     }

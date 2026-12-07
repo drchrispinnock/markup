@@ -260,6 +260,7 @@ extension EditorViewController {
             let selection = textView.selectedRange()
             changeAttributes(in: text) {
                 storage.addAttribute(.markdownLink, value: link.destination, range: text)
+                if link.isAutolink { storage.addAttribute(.autolink, value: true, range: text) }
                 storage.applyInlineStyles(in: text)
             }
             let closing = NSRange(location: NSMaxRange(text), length: NSMaxRange(range) - NSMaxRange(text))

@@ -305,5 +305,32 @@ import Testing
         editor.load(markdown: markdown)
         #expect(editor.markdown == markdown)
     }
+
+    // MARK: - Tilde fences and automatic links
+
+    @Test func tildeFencesLoadAsCodeAndSaveAsWritten() {
+        let markdown = "~~~ruby\nputs 1\n~~~\nText"
+        editor.load(markdown: markdown)
+        #expect(textView.string == "puts 1\nText")
+        #expect(storage.blockStyle(at: 0) == .code)
+        #expect(editor.markdown == markdown)
+    }
+
+    @Test func automaticLinksShowAsLinksAndSaveAsWritten() {
+        let markdown = "Go to <https://leanpub.com> now."
+        editor.load(markdown: markdown)
+        #expect(textView.string == "Go to https://leanpub.com now.")
+        #expect(storage.attribute(.markdownLink, at: 8, effectiveRange: nil) as? String == "https://leanpub.com")
+        #expect(editor.markdown == markdown)
+        // Change Link… makes it an ordinary one.
+        step { editor.setLink("https://example.com", in: NSRange(location: 6, length: 19)) }
+        #expect(editor.markdown == "Go to [https://leanpub.com](https://example.com) now.")
+    }
+
+    @Test func typedAutomaticLinksConvert() {
+        type("See <https://a.com> ok")
+        #expect(textView.string == "See https://a.com ok")
+        #expect(editor.markdown == "See <https://a.com> ok")
+    }
 }
 

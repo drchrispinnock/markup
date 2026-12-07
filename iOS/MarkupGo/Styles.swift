@@ -27,6 +27,8 @@ extension NSAttributedString.Key {
     static let inlineUnderline = NSAttributedString.Key("MarkupInlineUnderline")
     /// A link's destination, a String, on the characters of its text.
     static let markdownLink = NSAttributedString.Key("MarkupLink")
+    /// True beside `.markdownLink` on a link written `<https://x>`.
+    static let autolink = NSAttributedString.Key("MarkupAutolink")
 
     /// Everything that formats text within a line. Code has none of it.
     static let inlineFormatting = InlineStyle.allCases.map(\.key) + [.markdownLink]
@@ -173,6 +175,7 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any {
             attributes[style.key] = styles.contains(style) ? true : nil
         }
         attributes[.markdownLink] = link
+        if link == nil { attributes[.autolink] = nil }
         return attributes
     }
 }

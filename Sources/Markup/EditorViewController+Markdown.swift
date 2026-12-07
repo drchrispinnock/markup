@@ -125,6 +125,9 @@ extension EditorViewController {
         for (spanIndex, span) in spans.enumerated() {
             let spanText = NSMutableAttributedString(
                 string: span.text, attributes: attributes.withInlineStyles(span.styles, link: span.link))
+            if span.isAutolink {
+                spanText.addAttribute(.autolink, value: true, range: NSRange(location: 0, length: spanText.length))
+            }
             // Tags first, since they are written as comments, then
             // comments: an image inside one is part of it. Then HTML tags,
             // whose attributes may hold what looks like an image.
@@ -265,11 +268,12 @@ extension EditorViewController {
         storage.enumerateAttributes(in: range) { attributes, run, _ in
             let styles = Set(InlineStyle.allCases.filter { attributes[$0.key] != nil })
             let link = attributes[.markdownLink] as? String
+            let isAutolink = attributes[.autolink] != nil
             let text = markdownText(in: run)
-            if let last = spans.last, last.styles == styles, last.link == link {
+            if let last = spans.last, last.styles == styles, last.link == link, last.isAutolink == isAutolink {
                 spans[spans.count - 1].text += text
             } else {
-                spans.append(InlineSpan(text, styles: styles, link: link))
+                spans.append(InlineSpan(text, styles: styles, link: link, isAutolink: isAutolink))
             }
         }
         return InlineMarkdown.markdown(for: spans)
