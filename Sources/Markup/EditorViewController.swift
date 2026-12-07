@@ -416,7 +416,15 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
               let marker = ListMarker(rawValue: raw) else { return nil }
         let level = storage.attribute(.listLevel, at: line.location, effectiveRange: nil) as? Int ?? 0
         let number = storage.attribute(.listNumber, at: line.location, effectiveRange: nil) as? Int ?? 1
-        return ListItem(level: level, marker: marker, number: number)
+        var item = ListItem(level: level, marker: marker, number: number)
+        if let numbering = (storage.attribute(.listNumbering, at: line.location, effectiveRange: nil) as? String)
+            .flatMap(ListNumbering.init) {
+            item.numbering = numbering
+        }
+        if let bullet = (storage.attribute(.listBullet, at: line.location, effectiveRange: nil) as? String)?.first {
+            item.bullet = bullet
+        }
+        return item
     }
 
     // MARK: - Undoable changes

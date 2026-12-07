@@ -202,7 +202,9 @@ extension EditorViewController {
                 continue
             }
             if var item = listItem(at: line) {
-                if item.marker == .numbered { item.number = storage.listNumber(atLineStart: line.location) }
+                if item.marker == .numbered {
+                    (item.number, item.numbering) = storage.listNumbering(atLineStart: line.location)
+                }
                 let text = inlineMarkdown(in: NSRange(location: contents.location + 1, length: contents.length - 1))
                 lines.append(Line(style: .paragraph, text: text, list: item))
             } else if line.length > 0, storage.blockStyle(at: line.location) == .code {

@@ -368,7 +368,10 @@ public enum MarkdownCodec {
     /// so the length is the same in characters and in UTF-16 units.
     public static func listPrefix(of text: some StringProtocol) -> (item: ListItem, length: Int)? {
         guard let prefix = ListPrefix(of: text) else { return nil }
-        return (ListItem(level: prefix.indent / 2, marker: prefix.marker, number: prefix.number), prefix.length)
+        var item = ListItem(level: prefix.indent / 2, marker: prefix.marker, number: prefix.number)
+        item.numbering = prefix.numbering
+        item.bullet = prefix.bullet
+        return (item, prefix.length)
     }
 
     /// The heading that `text` starts with, as typed: one to six `#` and a
@@ -408,6 +411,8 @@ public enum MarkdownCodec {
                 text = text.dropFirst()
             }
             var item = ListItem(level: level, marker: prefix.marker, number: prefix.number)
+            item.numbering = prefix.numbering
+            item.bullet = prefix.bullet
             item.written = String(raw.prefix(prefix.length))
             return Line(style: .paragraph, text: String(text), list: item)
         }
@@ -426,19 +431,20 @@ public enum MarkdownCodec {
     }
 
     /// Where a backslash goes to keep `text` from reading as a list item:
-    /// before the dash, or between a number and its "." or ")"; how many
-    /// are there already; and the text without them.
+    /// before the dash or asterisk, or between a number (or letters) and
+    /// its "." or ")"; how many are there already; and the text without
+    /// them.
     private static func listEscape(in text: some StringProtocol) -> (offset: Int, backslashes: Int, unescaped: String)? {
         let spaces = text.prefix(while: { $0 == " " })
         let rest = text.dropFirst(spaces.count)
-        let digits = rest.prefix(while: { $0.isASCII && $0.isNumber })
+        let digits = rest.prefix(while: { $0.isASCII && ($0.isNumber || $0.isLetter) })
         // A dash, perhaps after backslashes; or a number then backslashes.
         let start = digits.isEmpty ? rest : rest.dropFirst(digits.count)
         let backslashes = start.prefix(while: { $0 == "\\" }).count
         guard digits.isEmpty || !start.isEmpty else { return nil }
         // A number is escaped after its digits, so a backslash before them
         // is text.
-        guard !digits.isEmpty || start.dropFirst(backslashes).first == "-" else { return nil }
+        guard !digits.isEmpty || ["-", "*"].contains(start.dropFirst(backslashes).first) else { return nil }
         let unescaped = String(spaces) + digits + start.dropFirst(backslashes)
         return (spaces.count + digits.count, backslashes, unescaped)
     }

@@ -20,8 +20,8 @@ extension EditorViewController {
         let text = (storage.string as NSString).substring(with: contentsRange(of: line))
         guard let prefix = MarkdownCodec.listPrefix(of: text), edit.location < line.location + prefix.length else { return }
         // Nest at most one level deeper than the item above.
-        let item = ListItem(level: min(prefix.item.level, maxLevel(forLineAt: line)), marker: prefix.item.marker,
-                            number: prefix.item.number)
+        var item = prefix.item
+        item.level = min(prefix.item.level, maxLevel(forLineAt: line))
         replaceMarkdownPrefix(NSRange(location: line.location, length: prefix.length), with: item)
     }
 
@@ -32,7 +32,7 @@ extension EditorViewController {
         guard let marker = MarkdownCodec.taskMarker(of: text) else { return }
         let prefix = NSRange(location: line.location, length: 1 + 4)
         guard edit.location < NSMaxRange(prefix) else { return }
-        replaceMarkdownPrefix(prefix, with: ListItem(level: item.level, marker: marker))
+        replaceMarkdownPrefix(prefix, with: item.like(marker: marker))
     }
 
     /// Replaces typed list syntax with a marker, keeping the caret where it
@@ -73,7 +73,7 @@ extension EditorViewController {
         }
 
         // A new task starts unticked.
-        let next = ListItem(level: item.level, marker: item.marker == .checked ? .unchecked : item.marker)
+        let next = item.like(marker: item.marker == .checked ? .unchecked : item.marker)
         let insertion = NSMutableAttributedString(string: "\n", attributes: item.lineAttributes)
         insertion.append(next.markerString)
         replaceCharacters(in: selection, with: insertion)
@@ -97,7 +97,7 @@ extension EditorViewController {
         if (storage.string as NSString).character(at: end - 1) == 0x0A {
             lines.append(lineRange(at: end))
         }
-        let next = ListItem(level: item.level, marker: item.marker == .checked ? .unchecked : item.marker)
+        let next = item.like(marker: item.marker == .checked ? .unchecked : item.marker)
         var added = 0
         // From the bottom, so the lines above keep their places.
         for line in lines.dropFirst().reversed() {
@@ -128,7 +128,7 @@ extension EditorViewController {
 
     private func setLevel(_ level: Int, ofLineAt line: NSRange) {
         guard let item = listItem(at: line) else { return }
-        let changed = ListItem(level: level, marker: item.marker)
+        let changed = item.like(level: level)
         changeAttributes(in: line) {
             storage.addAttributes(changed.lineAttributes, range: line)
             storage.applyInlineStyles(in: line)
@@ -159,7 +159,7 @@ extension EditorViewController {
     /// it, then its marker, with its number if it has one.
     func markdownPrefix(ofListLineAt lineStart: Int) -> String {
         guard var item = listItem(at: lineRange(at: lineStart)) else { return "" }
-        if item.marker == .numbered { item.number = storage.listNumber(atLineStart: lineStart) }
+        if item.marker == .numbered { (item.number, item.numbering) = storage.listNumbering(atLineStart: lineStart) }
         return String(repeating: " ", count: markdownIndent(ofListLineAt: lineStart)) + item.markerMarkdown
     }
 
@@ -173,7 +173,8 @@ extension EditorViewController {
             guard let parent = listItem(at: above), parent.level >= item.level - 1 else { break }
             location = above.location
             guard parent.level == item.level - 1 else { continue }
-            let marker = parent.marker == .numbered ? "\(storage.listNumber(atLineStart: above.location)). " : "- "
+            let (number, numbering) = storage.listNumbering(atLineStart: above.location)
+            let marker = parent.marker == .numbered ? numbering.text(for: number) + ". " : "- "
             return markdownIndent(ofListLineAt: above.location) + marker.count
         }
         return item.level * 2

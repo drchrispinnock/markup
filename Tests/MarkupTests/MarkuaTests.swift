@@ -157,4 +157,42 @@ import Testing
         step { editor.toggleUnderline(nil) }
         #expect(editor.markdown == "word")
     }
+
+    // MARK: - Lists
+
+    @Test func letteredListsKeepCountingWithLetters() {
+        editor.load(markdown: "a. one\nb. two")
+        #expect(storage.listNumbering(atLineStart: 5).numbering == .lowerAlpha)
+        textView.setSelectedRange(NSRange(location: storage.length, length: 0))
+        press(#selector(NSResponder.insertNewline(_:)))
+        type("three")
+        #expect(editor.markdown == "a. one\nb. two\nc. three")
+    }
+
+    @Test func romanListsStartWhereTheyStart() {
+        editor.load(markdown: "iii. three\niv. four")
+        #expect(storage.listNumbering(atLineStart: 7).number == 4)
+        #expect(editor.markdown == "iii. three\niv. four")
+    }
+
+    @Test func asteriskBulletsStayAsterisks() {
+        editor.load(markdown: "* one")
+        textView.setSelectedRange(NSRange(location: storage.length, length: 0))
+        press(#selector(NSResponder.insertNewline(_:)))
+        type("two")
+        #expect(editor.markdown == "* one\n* two")
+    }
+
+    @Test func typingAnAsteriskAndSpaceMakesABullet() {
+        type("* item")
+        #expect(editor.listItem(at: NSRange(location: 0, length: storage.length))?.marker == .bullet)
+        #expect(editor.markdown == "* item")
+    }
+
+    @Test func typingALetterMakesALetteredList() {
+        type("a. first")
+        press(#selector(NSResponder.insertNewline(_:)))
+        type("second")
+        #expect(editor.markdown == "a. first\nb. second")
+    }
 }

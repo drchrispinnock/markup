@@ -51,7 +51,8 @@ import Testing
         ])
     }
 
-    @Test(arguments: ["-x", "-", "* star", "+ plus", "1.one", "1.", "a. letter", "i. roman", "1234567890. long",
+    // "* star", "a. letter" and "i. roman" are Markua's (MarkuaCodecTests).
+    @Test(arguments: ["-x", "-", "*star", "+ plus", "1.one", "1.", "a.letter", "ab. two letters", "1234567890. long",
                       "    - four spaces", "-\tTab"])
     func leavesOtherListSyntaxAsParagraphs(markdown: String) {
         #expect(MarkdownCodec.lines(fromMarkdown: markdown) == [Line(style: .paragraph, text: markdown)])
@@ -74,7 +75,7 @@ import Testing
         ])
         // Two spaces under a bullet nest; under "1. " they don't.
         #expect(MarkdownCodec.lines(fromMarkdown: "- a\n  1. b").map { $0.list?.level } == [0, 1])
-        #expect(MarkdownCodec.lines(fromMarkdown: "10. a\n    b. x\n    1. c").map { $0.list?.level } == [0, nil, nil])
+        #expect(MarkdownCodec.lines(fromMarkdown: "10. a\n    bx x\n    1. c").map { $0.list?.level } == [0, nil, nil])
         #expect(MarkdownCodec.lines(fromMarkdown: "10. a\n    1. c").map { $0.list?.level } == [0, 1])
         // A blank line doesn't end a list; text does.
         #expect(MarkdownCodec.lines(fromMarkdown: "1. a\n\n   1. b\nText\n   1. c").map { $0.list?.level }

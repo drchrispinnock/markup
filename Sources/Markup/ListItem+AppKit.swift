@@ -10,6 +10,12 @@ extension NSAttributedString.Key {
     /// A numbered item's number as read or typed, on its marker. Only the
     /// first item of a list uses it: the others count on from there.
     static let listNumber = NSAttributedString.Key("MarkupListNumber")
+    /// A numbered item's `ListNumbering` raw value, on its marker, when it
+    /// counts with letters or Roman numerals. As with the number, only the
+    /// first item of a list's counts.
+    static let listNumbering = NSAttributedString.Key("MarkupListNumbering")
+    /// A bullet's or task's character when it is "*", on its marker.
+    static let listBullet = NSAttributedString.Key("MarkupListBullet")
 }
 
 extension ListItem {
@@ -40,6 +46,8 @@ extension ListItem {
         attributes[.attachment] = attachment
         attributes[.listMarker] = marker.rawValue
         if marker == .numbered { attributes[.listNumber] = number }
+        if marker == .numbered, numbering != .decimal { attributes[.listNumbering] = numbering.rawValue }
+        if marker != .numbered, bullet != "-" { attributes[.listBullet] = String(bullet) }
         return NSAttributedString(string: "\u{FFFC}", attributes: attributes)
     }
 
@@ -104,43 +112,28 @@ extension ListItem {
 }
 
 extension ListItem {
-    /// How a numbered item at `level` shows `number`: 1., then i., then a.,
-    /// and round again.
-    static func numberText(_ number: Int, level: Int) -> String {
+    /// A new item like this one, at `level` (or this one's) and with
+    /// `marker` (or this one's): its bullet character and numbering, as
+    /// Return makes the next item.
+    func like(level: Int? = nil, marker: ListMarker? = nil) -> ListItem {
+        var item = ListItem(level: level ?? self.level, marker: marker ?? self.marker)
+        item.bullet = bullet
+        item.numbering = numbering
+        return item
+    }
+}
+
+extension ListItem {
+    /// How a numbered item at `level` shows `number`: as its list counts
+    /// (`numbering`) if with letters or Roman numerals; with digits, by
+    /// level, 1., then i., then a., and round again.
+    static func numberText(_ number: Int, level: Int, numbering: ListNumbering = .decimal) -> String {
+        guard numbering == .decimal else { return numbering.text(for: number) + "." }
         switch level % 3 {
-        case 0: "\(number)."
-        case 1: romanNumeral(number) + "."
-        default: letters(number) + "."
+        case 0: return "\(number)."
+        case 1: return ListNumbering.lowerRoman.text(for: number) + "."
+        default: return ListNumbering.lowerAlpha.text(for: number) + "."
         }
-    }
-
-    /// `number` in lower-case Roman numerals.
-    private static func romanNumeral(_ number: Int) -> String {
-        guard number > 0, number < 4000 else { return "\(number)" }
-        let values = [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
-                      (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")]
-        var rest = number
-        var text = ""
-        for (value, numeral) in values {
-            while rest >= value {
-                text += numeral
-                rest -= value
-            }
-        }
-        return text
-    }
-
-    /// `number` as a, b... z, aa, ab...
-    private static func letters(_ number: Int) -> String {
-        guard number > 0 else { return "\(number)" }
-        var rest = number
-        var text = ""
-        while rest > 0 {
-            rest -= 1
-            text = String(UnicodeScalar(UInt8(97 + rest % 26))) + text
-            rest /= 26
-        }
-        return text
     }
 }
 
@@ -150,7 +143,19 @@ extension NSAttributedString {
     /// numbered item above it at its level, back to a line that isn't in its
     /// list. Items nested deeper don't count, and don't end it.
     func listNumber(atLineStart lineStart: Int) -> Int {
-        guard lineStart < length else { return 1 }
+        listNumbering(atLineStart: lineStart).number
+    }
+
+    /// The number of the numbered item whose line starts at `lineStart`, as
+    /// `listNumber(atLineStart:)`, and how its list counts: as the list's
+    /// first item does (`.listNumbering`).
+    func listNumbering(atLineStart lineStart: Int) -> (number: Int, numbering: ListNumbering) {
+        let numbering = { (location: Int) in
+            (self.attribute(.listNumbering, at: location, effectiveRange: nil) as? String).flatMap(ListNumbering.init)
+                ?? .decimal
+        }
+        guard lineStart < length else { return (1, .decimal) }
+        var first = lineStart
         let level = attribute(.listLevel, at: lineStart, effectiveRange: nil) as? Int ?? 0
         var number = attribute(.listNumber, at: lineStart, effectiveRange: nil) as? Int ?? 1
         var count = 0
@@ -166,8 +171,9 @@ extension NSAttributedString {
             guard aboveLevel == level, raw == ListMarker.numbered.rawValue else { break }
             count += 1
             number = attribute(.listNumber, at: above.location, effectiveRange: nil) as? Int ?? 1
+            first = above.location
         }
-        return number + count
+        return (number + count, numbering(first))
     }
 }
 
@@ -179,7 +185,8 @@ final class NumberMarkerCell: NSTextAttachmentCell {
         guard let storage = layoutManager?.textStorage, index < storage.length else { return nil }
         let level = storage.attribute(.listLevel, at: index, effectiveRange: nil) as? Int ?? 0
         let font = storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let number = ListItem.numberText(storage.listNumber(atLineStart: index), level: level)
+        let (value, numbering) = storage.listNumbering(atLineStart: index)
+        let number = ListItem.numberText(value, level: level, numbering: numbering)
         return NSAttributedString(string: number, attributes: [.font: font, .foregroundColor: NSColor.textColor])
     }
 

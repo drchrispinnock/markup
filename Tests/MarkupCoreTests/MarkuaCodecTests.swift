@@ -83,4 +83,53 @@ import Testing
         let lines = MarkdownCodec.lines(fromMarkdown: "a __b__ c")
         #expect(InlineMarkdown.markdown(for: InlineMarkdown.spans(in: lines[0].text)) == "a **b** c")
     }
+
+    // MARK: - Lists
+
+    @Test func asteriskBulletsAndTasks() {
+        let lines = MarkdownCodec.lines(fromMarkdown: "* one\n* [ ] task\n  * nested\n* * *")
+        #expect(lines.map { $0.list?.marker } == [.bullet, .unchecked, .bullet, nil])
+        #expect(lines.map { $0.list?.level } == [0, 0, 1, nil])
+        #expect(lines[0].list?.bullet == "*")
+        #expect(lines[3].text == "* * *")
+        #expect(roundTrips("* one\n* [ ] task\n  * nested\n* * *"))
+        var item = ListItem(level: 0, marker: .bullet)
+        item.bullet = "*"
+        #expect(MarkdownCodec.markdown(from: [Line(style: .paragraph, text: "new", list: item)]) == "* new")
+    }
+
+    @Test func letterAndRomanLists() {
+        let markdown = "a. one\nb) two\nA. Three\ni. four\nii. five\nIV. six\nc. seven"
+        let items = MarkdownCodec.lines(fromMarkdown: markdown).compactMap(\.list)
+        #expect(items.map(\.numbering) == [.lowerAlpha, .lowerAlpha, .upperAlpha, .lowerRoman, .lowerRoman, .upperRoman,
+                                           .lowerAlpha])
+        #expect(items.map(\.number) == [1, 2, 1, 1, 2, 4, 3])
+        #expect(roundTrips(markdown))
+    }
+
+    @Test func numberingIsWrittenAsItCounts() {
+        var item = ListItem(level: 0, marker: .numbered, number: 4)
+        item.numbering = .lowerRoman
+        #expect(item.markerMarkdown == "iv. ")
+        item.numbering = .upperAlpha
+        #expect(item.markerMarkdown == "D. ")
+        item.numbering = .lowerAlpha
+        item.number = 28
+        #expect(item.markerMarkdown == "ab. ")
+    }
+
+    @Test func wordsAreNotNumbers() {
+        for text in ["mix. it", "Hello. World", "ab. cd", "e.g. this", "a.b", "Mr. Smith"] {
+            #expect(MarkdownCodec.lines(fromMarkdown: text)[0].list == nil, "\(text)")
+        }
+    }
+
+    @Test func paragraphsThatWouldBeLettersAreEscaped() {
+        for text in ["a. not a list", "iv) not either", "* not a bullet"] {
+            let line = Line(style: .paragraph, text: text)
+            let written = MarkdownCodec.markdown(from: [line])
+            #expect(written != text, "\(text)")
+            #expect(MarkdownCodec.lines(fromMarkdown: written) == [line], "\(text)")
+        }
+    }
 }
