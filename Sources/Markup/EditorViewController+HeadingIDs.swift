@@ -140,8 +140,41 @@ extension EditorViewController {
         item.representedObject = NSValue(range: line)
         item.state = headingAnchor(in: line)?.isSample == true ? .on : .off
         item.toolTip = "Leanpub puts this section in the book's sample ({sample: true} above the heading)"
+        let book = NSMenuItem(title: "Include in Book", action: #selector(toggleInBook(_:)), keyEquivalent: "")
+        book.target = self
+        book.representedObject = NSValue(range: line)
+        book.state = headingAnchor(in: line)?.isInBook == false ? .off : .on
+        book.toolTip = "Unticked, Leanpub leaves this section out of the book ({book: false} above the heading)"
         menu.insertItem(.separator(), at: 0)
+        menu.insertItem(book, at: 0)
         menu.insertItem(item, at: 0)
+    }
+
+    /// Include in Book: takes `book: false` off the heading's attributes, or
+    /// puts it on.
+    @objc func toggleInBook(_ sender: NSMenuItem) {
+        guard let line = (sender.representedObject as? NSValue)?.rangeValue, NSMaxRange(line) <= storage.length else { return }
+        setInBook(headingAnchor(in: line)?.isInBook == false, inHeading: line)
+    }
+
+    /// Leaves the heading on `line` out of the book (`book: false`), or puts
+    /// it back, undoably.
+    func setInBook(_ isInBook: Bool, inHeading line: NSRange) {
+        var anchor = headingAnchor(in: line) ?? HeadingAnchor(id: "", form: settings.headingIDForm)
+        anchor.isInBook = isInBook
+        setAnchor(anchor, ofHeading: line)
+        undoManager?.setActionName(isInBook ? "Include in Book" : "Leave Out of Book")
+        updateForSelection()
+    }
+
+    private func setAnchor(_ anchor: HeadingAnchor, ofHeading line: NSRange) {
+        changeAttributes(in: line) {
+            if anchor.hasID || !anchor.others.isEmpty {
+                storage.addAttribute(.headingAnchor, value: anchor, range: line)
+            } else {
+                storage.removeAttribute(.headingAnchor, range: line)
+            }
+        }
     }
 
     /// Include in Sample: puts `sample: true` on the heading's ID line, or
@@ -157,13 +190,7 @@ extension EditorViewController {
     func setSample(_ isSample: Bool, inHeading line: NSRange) {
         var anchor = headingAnchor(in: line) ?? HeadingAnchor(id: "", form: settings.headingIDForm)
         anchor.isSample = isSample
-        changeAttributes(in: line) {
-            if anchor.hasID || !anchor.others.isEmpty {
-                storage.addAttribute(.headingAnchor, value: anchor, range: line)
-            } else {
-                storage.removeAttribute(.headingAnchor, range: line)
-            }
-        }
+        setAnchor(anchor, ofHeading: line)
         undoManager?.setActionName(isSample ? "Include in Sample" : "Leave Out of Sample")
         updateForSelection()
     }

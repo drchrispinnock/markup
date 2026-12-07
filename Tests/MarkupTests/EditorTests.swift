@@ -617,7 +617,7 @@ import Testing
 
     @Test func thePopupOffersHeadingsOneToThreeAndShowsFourToSix() {
         let titles = editor.stylePopUp.itemArray.filter { !$0.isHidden }.map(\.title)
-        #expect(titles.prefix(4) == ["Heading 1", "Heading 2", "Heading 3", "Paragraph"])
+        #expect(titles.prefix(5) == ["Part", "Heading 1", "Heading 2", "Heading 3", "Paragraph"])
         editor.load(markdown: "##### Five")
         #expect(selectedStyle == .heading5)
         #expect(editor.stylePopUp.titleOfSelectedItem == "Heading 5")

@@ -5,7 +5,8 @@ extension EditorViewController {
     /// Gives every line the selection touches the chosen style. List lines
     /// stop being list items.
     @objc func styleChosen(_ sender: NSPopUpButton) {
-        guard let style = BlockStyle(rawValue: sender.selectedTag()) else { return }
+        let makesPart = sender.selectedTag() == Self.partTag
+        guard let style = makesPart ? .heading1 : BlockStyle(rawValue: sender.selectedTag()) else { return }
         let selection = textView.selectedRange()
         var lines = (storage.string as NSString).paragraphRange(for: selection)
 
@@ -20,6 +21,7 @@ extension EditorViewController {
                 storage.addAttributes(style.attributes, range: lines)
                 // Quote in the popup makes a blockquote, of an aside too.
                 storage.removeAttribute(.quoteKind, range: lines)
+                setPart(makesPart, in: lines)
                 if style == .code {
                     // Code keeps its text as typed, without inline styles.
                     for key in NSAttributedString.Key.inlineFormatting {
@@ -43,6 +45,7 @@ extension EditorViewController {
             emptyLineStyle = (caret, style)
             emptyLineFence = nil
             emptyLineQuoteKind = .blockquote
+            emptyLineIsPart = makesPart
         }
         updateForSelection()
         view.window?.makeFirstResponder(textView)
@@ -98,6 +101,12 @@ extension EditorViewController {
             cell[.tableHeader] = storage.attribute(.tableHeader, at: line.location, effectiveRange: nil)
             attributes = cell.withInlineStyles(inlineStyles, link: link)
         }
+        let part = style == .heading1 && (line.length > 0
+            ? storage.attribute(.headingPart, at: line.location, effectiveRange: nil) != nil : emptyLineIsPart)
+        if part {
+            attributes[.headingPart] = true
+            attributes[.paragraphStyle] = Self.partParagraphStyle
+        }
         if style == .quote {
             // New quote lines are the same kind.
             let kind = line.length > 0 ? storage.quoteKind(at: line.location) : emptyLineQuoteKind
@@ -109,7 +118,7 @@ extension EditorViewController {
                 ? storage.attribute(.codeFence, at: line.location, effectiveRange: nil) : emptyLineFence
         }
         textView.typingAttributes = attributes
-        stylePopUp.selectItem(withTag: style.rawValue)
+        stylePopUp.selectItem(withTag: part ? Self.partTag : style.rawValue)
         // A cell can't be given another style.
         stylePopUp.isEnabled = style != .table
     }
@@ -128,6 +137,7 @@ extension EditorViewController {
         if newLine.length > 0 {
             changeAttributes(in: newLine) {
                 storage.addAttributes(BlockStyle.paragraph.attributes, range: newLine)
+                storage.removeAttribute(.headingPart, range: newLine)
                 storage.applyInlineStyles(in: newLine)
             }
         }

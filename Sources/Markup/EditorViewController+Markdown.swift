@@ -78,6 +78,10 @@ extension EditorViewController {
                 text.append(NSAttributedString(string: terminator, attributes: attributes))
             } else {
                 var attributes = line.style == .quote ? line.quoteKind.attributes : line.style.attributes
+                if line.isPart {
+                    attributes[.headingPart] = true
+                    attributes[.paragraphStyle] = Self.partParagraphStyle
+                }
                 attributes[.headingAnchor] = line.anchor
                 // A line of only comments, and <p> and </p>, is hidden
                 // altogether.
@@ -231,6 +235,7 @@ extension EditorViewController {
                 var markdownLine = Line(style: style, text: inlineMarkdown(in: contents),
                                         anchor: contents.length > 0 ? headingAnchor(in: line) : nil)
                 if style == .quote { markdownLine.quoteKind = storage.quoteKind(at: line.location) }
+                markdownLine.isPart = isPart(line)
                 lines.append(markdownLine)
             }
             location = NSMaxRange(line)
@@ -353,9 +358,10 @@ extension EditorViewController {
                     if segment == contentsRange(of: line), isTitledHeading(line) {
                         // A whole heading is copied as one, with its ID, so
                         // that moving it keeps the links to it.
-                        text += MarkdownCodec.markdown(from: [Line(style: storage.blockStyle(at: location),
-                                                                   text: inlineMarkdown(in: segment),
-                                                                   anchor: headingAnchor(in: line))])
+                        var heading = Line(style: storage.blockStyle(at: location), text: inlineMarkdown(in: segment),
+                                           anchor: headingAnchor(in: line))
+                        heading.isPart = isPart(line)
+                        text += MarkdownCodec.markdown(from: [heading])
                     } else if segment == contentsRange(of: line), line.length > 0, storage.blockStyle(at: location) == .quote {
                         // So is a whole quote line, after its "> ".
                         var quote = Line(style: .quote, text: inlineMarkdown(in: segment))

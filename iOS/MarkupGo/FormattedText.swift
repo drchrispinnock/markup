@@ -14,6 +14,8 @@ enum FormattedText {
     /// Whether the editor formats `line`, rather than showing its Markdown.
     static func isFormatted(_ line: Line) -> Bool {
         guard !line.text.contains("\n") else { return false }
+        // A part (Markua's "# Part #") isn't one of the editor's headings.
+        guard !line.isPart else { return false }
         if let item = line.list { return line.style == .paragraph && ListItem.isFormatted(item.marker) }
         return line.style == .paragraph || line.style.isHeading || line.style == .code
     }

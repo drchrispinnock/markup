@@ -85,6 +85,8 @@ extension EditorViewController {
                 _ = convertTrailingAnchor(of: lineRange(at: location), after: edit)
             } else if convertTrailingAnchor(of: line, after: edit) {
                 // A {#x} just typed at the end of a heading is its ID.
+            } else if convertPartSuffix(of: line, after: edit) {
+                // " #" typed at the end of a level 1 heading makes a part.
             } else if convertQuotePrefix(of: line, after: edit) {
                 // A "> " typed at the start of a paragraph starts a quote.
             } else {
@@ -118,6 +120,7 @@ extension EditorViewController {
         // If the line is the last and holds only the prefix, it is left with
         // no characters to carry the style, so remember it for that spot.
         emptyLineStyle = (line.location, prefix.style)
+        emptyLineIsPart = false
         emptyLineFence = nil
         replaceCharacters(in: NSRange(location: line.location, length: prefix.length), with: NSAttributedString())
 

@@ -16,6 +16,8 @@ public struct Line: Equatable, Sendable {
     public var quotePrefix = QuotePrefix()
     /// What a quote line is: a blockquote, or an aside or blurb.
     public var quoteKind = QuoteKind.blockquote
+    /// Whether a level 1 heading is a part, Markua's `# Part #`.
+    public var isPart = false
 
     public init(style: BlockStyle, text: String, list: ListItem? = nil, fence: CodeFence? = nil,
                 anchor: HeadingAnchor? = nil) {
@@ -515,10 +517,20 @@ public enum MarkdownCodec {
     private static func headingLine(_ raw: Substring) -> Line? {
         guard let level = headingLevel(of: raw), let style = BlockStyle(rawValue: level) else { return nil }
         let text = String(raw.dropFirst(level + 1))
+        var line: Line
         if let trailing = HeadingAnchor.trailing(in: text) {
-            return Line(style: style, text: trailing.text, anchor: trailing.anchor)
+            line = Line(style: style, text: trailing.text, anchor: trailing.anchor)
+        } else {
+            line = Line(style: style, text: HeadingAnchor.unescapingTrailing(text))
         }
-        return Line(style: style, text: HeadingAnchor.unescapingTrailing(text))
+        // A part: "# Title #". A heading ending " \#" ends in " #".
+        if style == .heading1, line.text.hasSuffix(" #"), line.text.count > 2 {
+            line.text = String(line.text.dropLast(2))
+            line.isPart = true
+        } else if style == .heading1, line.text.hasSuffix(" \\#") {
+            line.text = String(line.text.dropLast(2)) + "#"
+        }
+        return line
     }
 
     /// A line that isn't code or a list item.
@@ -539,11 +551,20 @@ public enum MarkdownCodec {
             return (kind == .blockquote && line.text.isEmpty ? ">" : kind.prefix) + line.text
         }
         let marker = String(repeating: "#", count: line.style.rawValue)
+        // A part ends " #"; another level 1 heading ending so is escaped.
+        var heading = line.text
+        if line.style == .heading1, !line.text.isEmpty {
+            if line.isPart {
+                heading += " #"
+            } else if heading.hasSuffix(" #") {
+                heading = String(heading.dropLast()) + "\\#"
+            }
+        }
         // Text ending as an ID would be read as one, unless an ID follows.
         if let anchor = line.anchor, anchor.form == .attribute, anchor.others.isEmpty, anchor.hasID {
-            return marker + " " + (line.text.isEmpty ? "" : line.text + " ") + anchor.markdown
+            return marker + " " + (heading.isEmpty ? "" : heading + " ") + anchor.markdown
         }
-        let text = HeadingAnchor.trailingNeedsEscape(line.text) ? HeadingAnchor.escapingTrailing(line.text) : line.text
+        let text = HeadingAnchor.trailingNeedsEscape(heading) ? HeadingAnchor.escapingTrailing(heading) : heading
         return text.isEmpty ? marker : marker + " " + text
     }
 

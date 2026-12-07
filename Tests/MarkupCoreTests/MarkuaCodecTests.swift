@@ -150,4 +150,41 @@ import Testing
         #expect(InlineMarkdown.markdown(for: [InlineSpan("x and [^1]")]) == "x and [^1]")
         #expect(roundTrips("Text.[^1] More.[^^e]\n\n[^1]: The *note*.\n[^^e]: The end."))
     }
+
+    // MARK: - Parts and headings
+
+    @Test func partsAreLevelOneHeadingsEndingWithAHash() {
+        let lines = MarkdownCodec.lines(fromMarkdown: "# Part One #\n# Chapter\n## Not a part #\n# Ends \\#")
+        #expect(lines[0].style == .heading1 && lines[0].text == "Part One" && lines[0].isPart)
+        #expect(!lines[1].isPart)
+        #expect(lines[2].text == "Not a part #" && !lines[2].isPart)
+        #expect(lines[3].text == "Ends #" && !lines[3].isPart)
+        #expect(roundTrips("{id: p1}\n# Part One #\n\n# Chapter\n## Not a part #\n# Ends \\#"))
+        // A heading 1 ending " #" that isn't a part is escaped.
+        #expect(MarkdownCodec.markdown(from: [Line(style: .heading1, text: "C #")]) == "# C \\#")
+        var part = Line(style: .heading1, text: "P")
+        part.isPart = true
+        #expect(MarkdownCodec.markdown(from: [part]) == "# P #")
+    }
+
+    @Test func bookFalseLeavesAHeadingOutOfTheBook() {
+        var anchor = MarkdownCodec.lines(fromMarkdown: "{id: x, book: false}\n# H")[0].anchor!
+        #expect(!anchor.isInBook)
+        anchor.isInBook = true
+        #expect(anchor.markdown == "{id: x}")
+        anchor.isInBook = false
+        #expect(anchor.markdown == "{id: x, book: false}")
+        #expect(roundTrips("{book: false}\n# Extra"))
+    }
+
+    // MARK: - Maths is left alone
+
+    @Test func mathsRoundTrips() {
+        #expect(roundTrips("Einstein: `E = mc^2`$, and `\\frac{a}{b}`$ too."))
+        #expect(roundTrips("```$\n\\int_0^1 x^2 \\, dx\n```"))
+        #expect(roundTrips("```latex\n\\sum_{i=1}^n i\n```"))
+        let lines = MarkdownCodec.lines(fromMarkdown: "```$\n# not a heading\n- nor a list\n```")
+        #expect(lines.allSatisfy { $0.style == .code })
+    }
 }
+

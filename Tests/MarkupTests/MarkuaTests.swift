@@ -251,4 +251,59 @@ import Testing
         editor.load(markdown: "A.[^1]")
         #expect(editor.plainText(for: NSRange(location: 0, length: storage.length)) == "A.[^1]")
     }
+
+    // MARK: - Parts
+
+    @Test func partsLoadCentredAndSave() {
+        editor.load(markdown: "# Part One #\n\n# Chapter")
+        #expect(textView.string == "Part One\n\n# Chapter".replacingOccurrences(of: "# ", with: ""))
+        #expect(editor.isPart(editor.lineRange(at: 0)))
+        #expect(!editor.isPart(editor.lineRange(at: 10)))
+        let style = storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        #expect(style?.alignment == .center)
+        #expect(editor.markdown == "# Part One #\n\n# Chapter")
+    }
+
+    @Test func typingAHashAtTheEndMakesAPart() {
+        type("# Part Two #")
+        #expect(textView.string == "Part Two")
+        #expect(editor.isPart(editor.lineRange(at: 0)))
+        #expect(editor.markdown == "# Part Two #")
+        press(#selector(NSResponder.insertNewline(_:)))
+        type("Text")
+        #expect(!editor.isPart(editor.lineRange(at: 9)))
+        #expect(editor.markdown == "# Part Two #\nText")
+    }
+
+    @Test func thePopupMakesAPartAndBack() {
+        editor.load(markdown: "Title")
+        textView.setSelectedRange(NSRange(location: 2, length: 0))
+        step {
+            editor.stylePopUp.selectItem(withTag: EditorViewController.partTag)
+            editor.styleChosen(editor.stylePopUp)
+        }
+        #expect(editor.markdown == "# Title #")
+        #expect(editor.stylePopUp.selectedTag() == EditorViewController.partTag)
+        step {
+            editor.stylePopUp.selectItem(withTag: BlockStyle.heading1.rawValue)
+            editor.styleChosen(editor.stylePopUp)
+        }
+        #expect(editor.markdown == "# Title")
+    }
+
+    @Test func includeInBookTogglesBookFalse() {
+        editor.load(markdown: "{id: x}\n# Extra")
+        let line = editor.lineRange(at: 0)
+        step { editor.setInBook(false, inHeading: line) }
+        #expect(editor.markdown == "{id: x, book: false}\n# Extra")
+        step { editor.setInBook(true, inHeading: line) }
+        #expect(editor.markdown == "{id: x}\n# Extra")
+    }
+
+    @Test func mathsIsLeftAlone() {
+        let markdown = "So `x^2`$ is it.\n\n```$\n\\frac{1}{2}\n```"
+        editor.load(markdown: markdown)
+        #expect(editor.markdown == markdown)
+    }
 }
+

@@ -83,6 +83,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
     /// The kind of quote an empty last line in the Quote style is, as
     /// `emptyLineFence` is its code block's fence.
     var emptyLineQuoteKind = QuoteKind.blockquote
+    /// Whether an empty last line in Heading 1 is a part's.
+    var emptyLineIsPart = false
 
     /// Inline styles chosen with the buttons while nothing is selected, and
     /// the caret location they apply to. Forgotten once the caret moves.
@@ -138,6 +140,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
             stylePopUp.lastItem?.isEnabled = style != .table
             stylePopUp.lastItem?.isHidden = style.rawValue > 3
         }
+        // A part is a level 1 heading of its own kind.
+        stylePopUp.insertItem(withTitle: "Part", at: 0)
+        stylePopUp.item(at: 0)?.tag = Self.partTag
         stylePopUp.target = self
         stylePopUp.action = #selector(styleChosen(_:))
         stylePopUp.selectItem(withTag: BlockStyle.paragraph.rawValue)
@@ -549,11 +554,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
                 if let item = listItem(at: line) {
                     if !hasUniform(.listLevel, item.level, in: line) || !hasUniform(.blockStyle, 0, in: line)
                         || contains(.codeFence, in: line) || contains(.tableHeader, in: line)
-                        || contains(.quoteKind, in: line) {
+                        || contains(.quoteKind, in: line) || contains(.headingPart, in: line) {
                         changeAttributes(in: line) {
                             storage.addAttributes(item.lineAttributes, range: line)
                             storage.removeAttribute(.codeFence, range: line)
                             storage.removeAttribute(.quoteKind, range: line)
+                            storage.removeAttribute(.headingPart, range: line)
                             storage.removeAttribute(.tableHeader, range: line)
                             storage.applyInlineStyles(in: line)
                         }
@@ -575,10 +581,13 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
                     let anchor = headingAnchor(in: line)
                     // A quote line is the kind of its first character.
                     let kind = style == .quote ? storage.attribute(.quoteKind, at: line.location, effectiveRange: nil) as? String : nil
+                    // And a level 1 heading is a part if its first is.
+                    let part = style == .heading1 && storage.attribute(.headingPart, at: line.location, effectiveRange: nil) != nil
                     if !hasUniform(.blockStyle, style.rawValue, in: line) || contains(.listLevel, in: line)
                         || !hasUniformAnchor(anchor, in: line)
                         || !hasUniformFence(fence, in: line) || hasInlineStyles
                         || !hasUniformKind(kind, in: line)
+                        || !hasUniformPresence(.headingPart, part, in: line)
                         || !hasUniformPresence(.tableHeader, isHeader, in: line)
                         || (cell != nil && !hasUniformParagraphStyle(cell!, in: line)) {
                         changeAttributes(in: line) {
@@ -587,6 +596,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
                             if style == .quote, let kind = kind.flatMap(QuoteKind.init) {
                                 storage.addAttributes(kind.attributes, range: line)
                             }
+                            setPart(part, in: line)
                             if let cell { storage.addAttribute(.paragraphStyle, value: cell, range: line) }
                             if isHeader {
                                 storage.addAttribute(.tableHeader, value: true, range: line)

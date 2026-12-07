@@ -158,6 +158,12 @@ import UIKit
         #expect(editor.markdown == "Text\n- [ ] an item\n> quote")
     }
 
+    @Test func markuaLeftAsWritten() {
+        let markdown = "# Part One #\n\nText[^1] with `x^2`$ and _under_.\n\n[^1]: A note."
+        load(markdown, caret: 0)
+        #expect(editor.markdown == markdown)
+    }
+
     // MARK: - Lists
 
     @Test func dashSpaceMakesABulletAndReturnContinuesIt() {
@@ -217,8 +223,8 @@ import UIKit
         // Items read keep how they were written.
         load("* one\n1) two", caret: 0)
         type("x")
-        // "* " isn't read as a bullet.
-        #expect(editor.markdown == "x* one\n1) two")
+        // "* " is a bullet, as Markua has it, and keeps its "*".
+        #expect(editor.markdown == "* xone\n1) two")
     }
 
     // MARK: - Renaming and spelling

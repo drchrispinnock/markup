@@ -68,6 +68,18 @@ public struct HeadingAnchor: Hashable, Sendable {
         }
     }
 
+    /// Whether the heading's section is in the book: true unless it has
+    /// Markua's `book: false`, which leaves it out. Setting it true takes
+    /// the `book` attribute off.
+    public var isInBook: Bool {
+        get { !others.contains { Self.key(of: $0) == "book" && Self.value(of: $0) == "false" } }
+        set {
+            others.removeAll { Self.key(of: $0) == "book" }
+            if !newValue { others.append("book: false") }
+            written = nil
+        }
+    }
+
     /// This anchor with `other`'s ID, if it has one, and its other
     /// attributes, which replace any with the same keys.
     public func adding(_ other: HeadingAnchor) -> HeadingAnchor {
