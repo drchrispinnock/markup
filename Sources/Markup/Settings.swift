@@ -19,6 +19,7 @@ final class Settings {
     static let quickVariablesKey = "MarkupQuickTags"
     static let hangingBibliographyKey = "MarkupHangingBibliography"
     static let showsLineNumbersKey = "MarkupShowsLineNumbers"
+    static let skipsSpellingInCodeKey = "MarkupSkipsSpellingInCode"
 
     let defaults: UserDefaults
 
@@ -105,6 +106,17 @@ final class Settings {
         }
     }
 
+    /// Whether spelling and grammar go unchecked in code: code blocks and
+    /// inline code. Off unless turned on. Posts
+    /// `.markupSkipsSpellingInCodeChanged` when set, so editors check again.
+    var skipsSpellingInCode: Bool {
+        get { defaults.bool(forKey: Self.skipsSpellingInCodeKey) }
+        set {
+            defaults.set(newValue, forKey: Self.skipsSpellingInCodeKey)
+            NotificationCenter.default.post(name: .markupSkipsSpellingInCodeChanged, object: self)
+        }
+    }
+
     /// Whether the Markdown view numbers its lines. Off unless turned on.
     /// Posts `.markupShowsLineNumbersChanged` when set, so every editor
     /// follows.
@@ -181,6 +193,7 @@ final class Settings {
 extension Notification.Name {
     /// Posted by `Settings` when `centersImages` changes.
     static let markupCentersImagesChanged = Notification.Name("MarkupCentersImagesChanged")
+    static let markupSkipsSpellingInCodeChanged = Notification.Name("MarkupSkipsSpellingInCodeChanged")
     /// Posted by `Settings` when `showsLineNumbers` changes.
     static let markupShowsLineNumbersChanged = Notification.Name("MarkupShowsLineNumbersChanged")
 }
