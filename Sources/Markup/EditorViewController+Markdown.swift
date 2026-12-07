@@ -59,9 +59,10 @@ extension EditorViewController {
                 var attributes = BlockStyle.code.attributes
                 attributes[.codeFence] = blockFence
                 text.append(MarkupTag.codeText(line.text + terminator, attributes: attributes))
-            } else if line.style == .paragraph, line.list == nil, let division = LeanpubDivision(line: line.text) {
+            } else if line.style == .paragraph, line.list == nil,
+                      let division = LeanpubDivision.attachmentString(line: line.text, attributes: line.style.attributes) {
                 let attributes = line.style.attributes
-                text.append(division.attachmentString(attributes: attributes))
+                text.append(division)
                 text.append(NSAttributedString(string: terminator, attributes: attributes))
             } else if line.style == .paragraph, line.list == nil,
                       Self.hiddenLines.contains(line.text)
@@ -76,7 +77,7 @@ extension EditorViewController {
                 text.append(HTMLComment.attachmentString(markdown: line.text, attributes: attributes))
                 text.append(NSAttributedString(string: terminator, attributes: attributes))
             } else {
-                var attributes = line.style.attributes
+                var attributes = line.style == .quote ? line.quoteKind.attributes : line.style.attributes
                 attributes[.headingAnchor] = line.anchor
                 // A line of only comments, and <p> and </p>, is hidden
                 // altogether.
@@ -218,8 +219,10 @@ extension EditorViewController {
                 // stays one.
                 let blockStyle = line.length > 0 ? storage.blockStyle(at: line.location) : .paragraph
                 let style = contents.length > 0 || blockStyle == .quote ? blockStyle : .paragraph
-                lines.append(Line(style: style, text: inlineMarkdown(in: contents),
-                                  anchor: contents.length > 0 ? headingAnchor(in: line) : nil))
+                var markdownLine = Line(style: style, text: inlineMarkdown(in: contents),
+                                        anchor: contents.length > 0 ? headingAnchor(in: line) : nil)
+                if style == .quote { markdownLine.quoteKind = storage.quoteKind(at: line.location) }
+                lines.append(markdownLine)
             }
             location = NSMaxRange(line)
         } while location < end
@@ -345,7 +348,9 @@ extension EditorViewController {
                                                                    anchor: headingAnchor(in: line))])
                     } else if segment == contentsRange(of: line), line.length > 0, storage.blockStyle(at: location) == .quote {
                         // So is a whole quote line, after its "> ".
-                        text += MarkdownCodec.markdown(from: [Line(style: .quote, text: inlineMarkdown(in: segment))])
+                        var quote = Line(style: .quote, text: inlineMarkdown(in: segment))
+                        quote.quoteKind = storage.quoteKind(at: location)
+                        text += MarkdownCodec.markdown(from: [quote])
                     } else {
                         text += segment.length > 0 && storage.blockStyle(at: location) == .code
                             ? markdownText(in: segment) : inlineMarkdown(in: segment)

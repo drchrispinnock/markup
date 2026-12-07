@@ -14,6 +14,8 @@ public struct Line: Equatable, Sendable {
     /// made anew, which is written after "> ". Lines are equal whatever this
     /// is.
     public var quotePrefix = QuotePrefix()
+    /// What a quote line is: a blockquote, or an aside or blurb.
+    public var quoteKind = QuoteKind.blockquote
 
     public init(style: BlockStyle, text: String, list: ListItem? = nil, fence: CodeFence? = nil,
                 anchor: HeadingAnchor? = nil) {
@@ -392,10 +394,11 @@ public enum MarkdownCodec {
             lists.end()
             return heading
         }
-        if let length = quotePrefixLength(of: raw) {
+        if let (kind, length) = QuoteKind.prefix(of: raw) {
             lists.end()
             var line = Line(style: .quote, text: String(raw.dropFirst(length)))
             line.quotePrefix = QuotePrefix(String(raw.prefix(length)))
+            line.quoteKind = kind
             return line
         }
         if let prefix = ListPrefix(of: raw), let level = lists.level(of: prefix) {
@@ -455,12 +458,10 @@ public enum MarkdownCodec {
     }
 
     /// The length of the quote marker that `text` starts with: up to three
-    /// spaces, ">", and a space if there is one.
+    /// spaces, ">", and a space if there is one, or an aside's or blurb's
+    /// "A> " (`QuoteKind`).
     public static func quotePrefixLength(of text: some StringProtocol) -> Int? {
-        let spaces = text.prefix(while: { $0 == " " }).count
-        let rest = text.dropFirst(spaces)
-        guard spaces <= 3, rest.first == ">" else { return nil }
-        return spaces + 1 + (rest.dropFirst().first == " " ? 1 : 0)
+        QuoteKind.prefix(of: text)?.length
     }
 
     private static func isHeadingOrQuote(_ raw: Substring) -> Bool {
@@ -524,7 +525,12 @@ public enum MarkdownCodec {
             return needsEscape ? String(spaces) + "\\" + rest : line.text
         }
         guard line.style != .quote else {
-            return (line.quotePrefix.text ?? (line.text.isEmpty ? ">" : "> ")) + line.text
+            // A prefix read is kept while the kind is the same.
+            if let prefix = line.quotePrefix.text, QuoteKind.prefix(of: prefix)?.kind == line.quoteKind {
+                return prefix + line.text
+            }
+            let kind = line.quoteKind
+            return (kind == .blockquote && line.text.isEmpty ? ">" : kind.prefix) + line.text
         }
         let marker = String(repeating: "#", count: line.style.rawValue)
         // Text ending as an ID would be read as one, unless an ID follows.

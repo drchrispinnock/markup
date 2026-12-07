@@ -1,29 +1,39 @@
 import AppKit
+import MarkupCore
 
 /// Leanpub's divisions of a book, each a line of its own: `{mainmatter}`
-/// (the chapters) and `{backmatter}` (appendices and such), and its page
-/// break, `{pagebreak}`. Markua no longer has `{frontmatter}`, so that
-/// stays text. The formatted view
+/// (the chapters) and `{backmatter}` (appendices and such), its page
+/// break, `{pagebreak}`, and Markua's scene break, `* * *` (`SceneBreak`).
+/// Markua no longer has `{frontmatter}`, so that stays text. The formatted
+/// view
 /// shows one as a rule across the text, labelled, carrying its Markdown as
 /// a comment does (`.markdownComment`), so that saving and copying write it
 /// back.
 enum LeanpubDivision: String, CaseIterable {
     case mainmatter, backmatter, pagebreak
+    case sceneBreak
 
-    /// The division `line` is, written exactly.
+    /// The division `line` is, written exactly (any scene break).
     init?(line: some StringProtocol) {
-        guard line.hasPrefix("{"), line.hasSuffix("}"), let division = Self(rawValue: String(line.dropFirst().dropLast()))
+        if SceneBreak.isSceneBreak(line) {
+            self = .sceneBreak
+            return
+        }
+        guard line.hasPrefix("{"), line.hasSuffix("}"), let division = Self(rawValue: String(line.dropFirst().dropLast())),
+              division != .sceneBreak
         else { return nil }
         self = division
     }
 
-    var markdown: String { "{\(rawValue)}" }
+    /// The usual way to write it.
+    var markdown: String { self == .sceneBreak ? SceneBreak.markdown : "{\(rawValue)}" }
 
     var title: String {
         switch self {
         case .mainmatter: "Main Matter"
         case .backmatter: "Back Matter"
         case .pagebreak: "Page Break"
+        case .sceneBreak: "Scene Break"
         }
     }
 
@@ -31,20 +41,46 @@ enum LeanpubDivision: String, CaseIterable {
         switch self {
         case .mainmatter, .backmatter: "Leanpub: \(title.lowercased()) starts here"
         case .pagebreak: "Leanpub: a new page starts here"
+        case .sceneBreak: "Markua: a scene break"
         }
     }
 
     /// The attachment character that shows the division, with the line's
-    /// `attributes`.
+    /// `attributes`, written as `markdown` (as read), or as usual.
     @MainActor
-    func attachmentString(attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+    func attachmentString(attributes: [NSAttributedString.Key: Any], markdown: String? = nil) -> NSAttributedString {
+        Self.attachmentString(label: title.uppercased(), markdown: markdown ?? self.markdown, toolTip: toolTip,
+                              attributes: attributes)
+    }
+
+    @MainActor
+    static func attachmentString(label: String, markdown: String, toolTip: String,
+                                 attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
         let attachment = NSTextAttachment()
-        attachment.attachmentCell = DivisionAttachmentCell(label: title.uppercased())
+        attachment.attachmentCell = DivisionAttachmentCell(label: label)
         var attributes = attributes
         attributes[.attachment] = attachment
         attributes[.markdownComment] = markdown
         attributes[.toolTip] = toolTip
         return NSAttributedString(string: "\u{FFFC}", attributes: attributes)
+    }
+
+    /// The attachment showing `line`, written exactly, if it is a division,
+    /// a scene break, or a line opening or closing an aside, blurb or
+    /// blockquote (`MarkuaBlockDelimiter`), shown as a rule labelled
+    /// "ASIDE" or "END ASIDE".
+    @MainActor
+    static func attachmentString(line: String, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString? {
+        if let division = LeanpubDivision(line: line) {
+            return division.attachmentString(attributes: attributes, markdown: line)
+        }
+        guard let delimiter = MarkuaBlockDelimiter(line: line) else { return nil }
+        var label = delimiter.block.rawValue.uppercased()
+        if let className = delimiter.className { label = className.uppercased() + " " + label }
+        if delimiter.isEnd { label = "END " + label }
+        return attachmentString(label: label, markdown: line,
+                                toolTip: delimiter.isEnd ? "Markua: the \(delimiter.block.rawValue) ends here"
+                                    : "Markua: \(line)", attributes: attributes)
     }
 }
 

@@ -1,0 +1,54 @@
+import MarkupCore
+import Testing
+
+/// Markua's asides, blurbs, scene breaks, and the rest.
+@Suite struct MarkuaCodecTests {
+    private func roundTrips(_ markdown: String) -> Bool {
+        MarkdownCodec.markdown(from: MarkdownCodec.lines(fromMarkdown: markdown)) == markdown
+    }
+
+    @Test func asidesAndBlurbsAreQuoteLinesOfTheirKind() {
+        let lines = MarkdownCodec.lines(fromMarkdown: "A> An aside\nB> A blurb\nT> A tip\nW>\n> Quote\nZ> Not one\nA>B")
+        #expect(lines.map(\.style) == [.quote, .quote, .quote, .quote, .quote, .paragraph, .paragraph])
+        #expect(lines.map(\.quoteKind) == [.aside, .blurb, .tip, .warning, .blockquote, .blockquote, .blockquote])
+        #expect(lines[0].text == "An aside")
+        #expect(lines[3].text == "")
+    }
+
+    @Test func asidesRoundTripAndNewOnesAreWrittenWithTheirLetter() {
+        #expect(roundTrips("A> An aside\nA>\n  B> Indented\nX> Exercise\n\\A> not an aside"))
+        var line = Line(style: .quote, text: "Careful")
+        line.quoteKind = .warning
+        #expect(MarkdownCodec.markdown(from: [line]) == "W> Careful")
+        // A paragraph that would read as one is escaped.
+        #expect(MarkdownCodec.markdown(from: [Line(style: .paragraph, text: "T> not a tip")]) == "\\T> not a tip")
+        #expect(MarkdownCodec.lines(fromMarkdown: "\\T> not a tip") == [Line(style: .paragraph, text: "T> not a tip")])
+    }
+
+    @Test func aChangedKindIsWrittenWithItsOwnLetter() {
+        var lines = MarkdownCodec.lines(fromMarkdown: "A>  two spaces")
+        lines[0].quoteKind = .blurb
+        #expect(MarkdownCodec.markdown(from: lines) == "B>  two spaces")
+    }
+
+    @Test func sceneBreaks() {
+        for line in ["***", "* * *", "  *  *  *", "*****", "* * *  "] {
+            #expect(SceneBreak.isSceneBreak(line), "\(line)")
+        }
+        for line in ["**", "* * x", "    ***", "***bold***", "- - -"] {
+            #expect(!SceneBreak.isSceneBreak(line), "\(line)")
+        }
+    }
+
+    @Test func blockDelimiters() {
+        #expect(MarkuaBlockDelimiter(line: "{aside}") == MarkuaBlockDelimiter(line: "{aside}"))
+        let blurb = MarkuaBlockDelimiter(line: "{blurb, class: warning}")
+        #expect(blurb?.block == .blurb)
+        #expect(blurb?.isEnd == false)
+        #expect(blurb?.className == "warning")
+        #expect(MarkuaBlockDelimiter(line: "{/blockquote}")?.isEnd == true)
+        #expect(MarkuaBlockDelimiter(line: "{/aside, x: y}") == nil)
+        #expect(MarkuaBlockDelimiter(line: "{asides}") == nil)
+        #expect(MarkuaBlockDelimiter(line: "{mainmatter}") == nil)
+    }
+}

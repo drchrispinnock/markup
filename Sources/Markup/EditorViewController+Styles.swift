@@ -18,6 +18,8 @@ extension EditorViewController {
         if lines.length > 0 {
             changeAttributes(in: lines) {
                 storage.addAttributes(style.attributes, range: lines)
+                // Quote in the popup makes a blockquote, of an aside too.
+                storage.removeAttribute(.quoteKind, range: lines)
                 if style == .code {
                     // Code keeps its text as typed, without inline styles.
                     for key in NSAttributedString.Key.inlineFormatting {
@@ -40,6 +42,7 @@ extension EditorViewController {
         if lineRange(at: caret).length == 0 {
             emptyLineStyle = (caret, style)
             emptyLineFence = nil
+            emptyLineQuoteKind = .blockquote
         }
         updateForSelection()
         view.window?.makeFirstResponder(textView)
@@ -94,6 +97,11 @@ extension EditorViewController {
             cell[.paragraphStyle] = storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
             cell[.tableHeader] = storage.attribute(.tableHeader, at: line.location, effectiveRange: nil)
             attributes = cell.withInlineStyles(inlineStyles, link: link)
+        }
+        if style == .quote {
+            // New quote lines are the same kind.
+            let kind = line.length > 0 ? storage.quoteKind(at: line.location) : emptyLineQuoteKind
+            attributes = kind.attributes.withInlineStyles(inlineStyles, link: link)
         }
         if style == .code {
             // New code lines belong to the same block.

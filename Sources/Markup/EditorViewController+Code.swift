@@ -153,10 +153,32 @@ final class EditorLayoutManager: NSLayoutManager {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let textStorage else { return }
         // Quotes have a bar down their left, through all their lines.
-        Self.quoteBarColor.setFill()
+        // Asides and blurbs are tinted, their bar in their colour, and the
+        // first line of each is labelled with its kind. Centred text has no
+        // bar.
+        let string = textStorage.string as NSString
         enumerateLineFragments(forGlyphRange: glyphsToShow) { rect, _, container, glyphRange, _ in
             let index = self.characterIndexForGlyph(at: glyphRange.location)
             guard index < textStorage.length, textStorage.blockStyle(at: index) == .quote else { return }
+            let kind = textStorage.quoteKind(at: index)
+            guard kind != .center else { return }
+            if kind != .blockquote {
+                kind.tint.withAlphaComponent(0.08).setFill()
+                NSRect(x: origin.x, y: rect.minY + origin.y, width: container.size.width, height: rect.height).fill()
+                let line = string.paragraphRange(for: NSRange(location: index, length: 0))
+                let startsBlock = line.location == 0 || textStorage.blockStyle(at: line.location - 1) != .quote
+                    || textStorage.quoteKind(at: line.location - 1) != kind
+                if index == line.location, startsBlock {
+                    let label = NSAttributedString(string: kind.title.uppercased(), attributes: [
+                        .font: NSFont.systemFont(ofSize: 9, weight: .semibold), .kern: 1,
+                        .foregroundColor: kind.tint.withAlphaComponent(0.8),
+                    ])
+                    let size = label.size()
+                    label.draw(at: NSPoint(x: origin.x + container.size.width - container.lineFragmentPadding - size.width - 4,
+                                           y: rect.minY + origin.y + 2))
+                }
+            }
+            (kind == .blockquote ? Self.quoteBarColor : kind.tint).setFill()
             NSRect(x: origin.x + container.lineFragmentPadding + 2, y: rect.minY + origin.y, width: 3, height: rect.height).fill()
         }
         InlineStyle.codeBackground.setFill()

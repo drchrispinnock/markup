@@ -51,14 +51,22 @@ extension EditorViewController {
     }
 
     /// Makes a paragraph that is exactly `{mainmatter}` (or another
-    /// division), typed or pasted, the division. Returns false if it isn't.
+    /// division, or a scene break, or a line opening or closing an aside or
+    /// blurb), typed or pasted, the division. Returns false if it isn't.
     func convertDivisionLine(_ line: NSRange) -> Bool {
         guard line.length > 0, listItem(at: line) == nil, !isTableLine(line),
               storage.blockStyle(at: line.location) == .paragraph else { return false }
         let contents = contentsRange(of: line)
-        guard let division = LeanpubDivision(line: (storage.string as NSString).substring(with: contents)) else { return false }
+        let text = (storage.string as NSString).substring(with: contents)
+        // "***" may be the start of bold italic, so a scene break being
+        // typed waits until the caret leaves it.
+        if SceneBreak.isSceneBreak(text), textView.selectedRange() == NSRange(location: NSMaxRange(contents), length: 0) {
+            return false
+        }
+        guard let division = LeanpubDivision.attachmentString(line: text,
+                                                              attributes: BlockStyle.paragraph.attributes) else { return false }
         let selection = textView.selectedRange()
-        replaceCharacters(in: contents, with: division.attachmentString(attributes: BlockStyle.paragraph.attributes))
+        replaceCharacters(in: contents, with: division)
         let caret = selection.location >= NSMaxRange(contents) ? selection.location - contents.length + 1
             : selection.location > contents.location ? contents.location + 1 : selection.location
         textView.setSelectedRange(NSRange(location: caret, length: 0))

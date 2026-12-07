@@ -80,6 +80,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
 
     /// The code block fence for `emptyLineStyle`, when that is code.
     var emptyLineFence: CodeFence?
+    /// The kind of quote an empty last line in the Quote style is, as
+    /// `emptyLineFence` is its code block's fence.
+    var emptyLineQuoteKind = QuoteKind.blockquote
 
     /// Inline styles chosen with the buttons while nothing is selected, and
     /// the caret location they apply to. Forgotten once the caret moves.
@@ -534,10 +537,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
             for line in lineRanges(in: editedRange) where line.length > 0 {
                 if let item = listItem(at: line) {
                     if !hasUniform(.listLevel, item.level, in: line) || !hasUniform(.blockStyle, 0, in: line)
-                        || contains(.codeFence, in: line) || contains(.tableHeader, in: line) {
+                        || contains(.codeFence, in: line) || contains(.tableHeader, in: line)
+                        || contains(.quoteKind, in: line) {
                         changeAttributes(in: line) {
                             storage.addAttributes(item.lineAttributes, range: line)
                             storage.removeAttribute(.codeFence, range: line)
+                            storage.removeAttribute(.quoteKind, range: line)
                             storage.removeAttribute(.tableHeader, range: line)
                             storage.applyInlineStyles(in: line)
                         }
@@ -557,13 +562,20 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
                     let hasInlineStyles = style == .code && NSAttributedString.Key.inlineFormatting.contains { contains($0, in: line) }
                     // The whole line has the ID that any of it has.
                     let anchor = headingAnchor(in: line)
+                    // A quote line is the kind of its first character.
+                    let kind = style == .quote ? storage.attribute(.quoteKind, at: line.location, effectiveRange: nil) as? String : nil
                     if !hasUniform(.blockStyle, style.rawValue, in: line) || contains(.listLevel, in: line)
                         || !hasUniformAnchor(anchor, in: line)
                         || !hasUniformFence(fence, in: line) || hasInlineStyles
+                        || !hasUniformKind(kind, in: line)
                         || !hasUniformPresence(.tableHeader, isHeader, in: line)
                         || (cell != nil && !hasUniformParagraphStyle(cell!, in: line)) {
                         changeAttributes(in: line) {
                             storage.addAttributes(style.attributes, range: line)
+                            storage.removeAttribute(.quoteKind, range: line)
+                            if style == .quote, let kind = kind.flatMap(QuoteKind.init) {
+                                storage.addAttributes(kind.attributes, range: line)
+                            }
                             if let cell { storage.addAttribute(.paragraphStyle, value: cell, range: line) }
                             if isHeader {
                                 storage.addAttribute(.tableHeader, value: true, range: line)
@@ -632,6 +644,17 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
         var isUniform = true
         storage.enumerateAttribute(.headingAnchor, in: range) { found, _, stop in
             if found as? HeadingAnchor != anchor {
+                isUniform = false
+                stop.pointee = true
+            }
+        }
+        return isUniform
+    }
+
+    private func hasUniformKind(_ kind: String?, in range: NSRange) -> Bool {
+        var isUniform = true
+        storage.enumerateAttribute(.quoteKind, in: range) { found, _, stop in
+            if found as? String != kind {
                 isUniform = false
                 stop.pointee = true
             }

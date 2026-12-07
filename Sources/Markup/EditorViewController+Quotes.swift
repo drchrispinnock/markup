@@ -4,7 +4,9 @@ import MarkupCore
 /// Blockquotes: lines in the Quote style, indented with a bar beside them
 /// (`EditorLayoutManager`), saved after "> ". Typing "> " at the start of a
 /// paragraph makes it a quote line, as does choosing Quote in the style
-/// popup.
+/// popup. Markua's asides and blurbs are quote lines too, of another kind
+/// (`.quoteKind`), typed "A> ", "B> ", "T> " and so on, tinted and
+/// labelled.
 extension EditorViewController {
     /// Makes a paragraph that starts with a typed or pasted "> " a quote
     /// line, without the "> ". Typing waits for the space, so ">" can start
@@ -15,18 +17,20 @@ extension EditorViewController {
               storage.blockStyle(at: line.location) == .paragraph else { return false }
         let contents = contentsRange(of: line)
         let text = (storage.string as NSString).substring(with: contents)
-        guard let length = MarkdownCodec.quotePrefixLength(of: text), edit.location < line.location + length else { return false }
+        guard let (kind, length) = QuoteKind.prefix(of: text), edit.location < line.location + length else { return false }
         let hasSpace = text.utf16.count >= length && (text as NSString).character(at: length - 1) == 0x20
         guard hasSpace || (edit.length > 1 && contents.length == length) else { return false }
 
         let selection = textView.selectedRange()
         emptyLineStyle = (line.location, .quote)
         emptyLineFence = nil
+        emptyLineQuoteKind = kind
         replaceCharacters(in: NSRange(location: line.location, length: length), with: NSAttributedString())
         let quote = lineRange(at: line.location)
         if quote.length > 0 {
             changeAttributes(in: quote) {
-                storage.addAttributes(BlockStyle.quote.attributes, range: quote)
+                storage.addAttributes(kind.attributes, range: quote)
+                if kind == .blockquote { storage.removeAttribute(.quoteKind, range: quote) }
                 storage.applyInlineStyles(in: quote)
             }
         }
@@ -46,18 +50,23 @@ extension EditorViewController {
         guard style == .quote, listItem(at: line) == nil else { return false }
         let contents = contentsRange(of: line)
         guard selection.location == NSMaxRange(contents) else { return false }
+        let kind = line.length > 0 ? storage.quoteKind(at: line.location) : emptyLineQuoteKind
 
         guard contents.length == 0 else {
             textView.insertNewline(nil)
             // The new line, if it is the empty last line, has no characters
             // to carry the style, so remember it.
             let caret = textView.selectedRange().location
-            if lineRange(at: caret).length == 0 { emptyLineStyle = (caret, .quote) }
+            if lineRange(at: caret).length == 0 {
+                emptyLineStyle = (caret, .quote)
+                emptyLineQuoteKind = kind
+            }
             updateForSelection()
             return true
         }
         let next = NSMaxRange(line)
-        guard next >= storage.length || storage.blockStyle(at: next) != .quote else { return false }
+        guard next >= storage.length || storage.blockStyle(at: next) != .quote || storage.quoteKind(at: next) != kind
+        else { return false }
         endQuote(at: line)
         return true
     }
@@ -80,6 +89,7 @@ extension EditorViewController {
         if line.length > 0 {
             changeAttributes(in: line) {
                 storage.addAttributes(BlockStyle.paragraph.attributes, range: line)
+                storage.removeAttribute(.quoteKind, range: line)
                 storage.applyInlineStyles(in: line)
             }
             undoManager?.setActionName("End Quote")

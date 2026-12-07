@@ -1,0 +1,133 @@
+import AppKit
+import MarkupCore
+import Testing
+@testable import Markup
+
+/// Markua in the editor: asides and blurbs, scene breaks, and the rest.
+@MainActor
+@Suite struct MarkuaEditorTests {
+    let document: MarkdownDocument
+    let editor: EditorViewController
+
+    init() {
+        _ = NSApplication.shared
+        document = MarkdownDocument()
+        document.undoManager?.groupsByEvent = false
+        document.makeWindowControllers()
+        editor = document.editor
+    }
+
+    private var textView: EditorTextView { editor.textView }
+    private var storage: NSTextStorage { textView.textStorage! }
+
+    private func step(_ action: () -> Void) {
+        document.undoManager?.beginUndoGrouping()
+        action()
+        document.undoManager?.endUndoGrouping()
+    }
+
+    private func type(_ text: String) {
+        for character in text {
+            step { textView.insertText(String(character), replacementRange: textView.selectedRange()) }
+        }
+    }
+
+    private func press(_ command: Selector) {
+        step { textView.doCommand(by: command) }
+    }
+
+    private func isDivision(at index: Int) -> Bool {
+        (storage.attribute(.attachment, at: index, effectiveRange: nil) as? NSTextAttachment)?.attachmentCell
+            is DivisionAttachmentCell
+    }
+
+    // MARK: - Asides and blurbs
+
+    @Test func asidesAndBlurbsLoadAndSaveAsWritten() {
+        let markdown = "A> An aside\nA> *more*\n\nT> A tip\n> Quote"
+        editor.load(markdown: markdown)
+        #expect(textView.string == "An aside\nmore\n\nA tip\nQuote")
+        #expect(storage.blockStyle(at: 0) == .quote)
+        #expect(storage.quoteKind(at: 0) == .aside)
+        #expect(storage.quoteKind(at: 16) == .tip)
+        #expect(storage.quoteKind(at: 22) == .blockquote)
+        #expect(editor.markdown == markdown)
+    }
+
+    @Test func typingTheLetterAndAngleMakesOne() {
+        type("W> Careful")
+        #expect(textView.string == "Careful")
+        #expect(storage.quoteKind(at: 0) == .warning)
+        press(#selector(NSResponder.insertNewline(_:)))
+        type("now")
+        #expect(editor.markdown == "W> Careful\nW> now")
+        // Return on an empty last line ends it.
+        press(#selector(NSResponder.insertNewline(_:)))
+        press(#selector(NSResponder.insertNewline(_:)))
+        type("After")
+        #expect(editor.markdown == "W> Careful\nW> now\nAfter")
+    }
+
+    @Test func backspaceAtTheStartMakesAParagraph() {
+        editor.load(markdown: "B> Blurb")
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editor.markdown == "Blurb")
+        #expect(storage.attribute(.quoteKind, at: 0, effectiveRange: nil) == nil)
+    }
+
+    @Test func choosingQuoteMakesABlockquote() {
+        editor.load(markdown: "A> Aside")
+        textView.setSelectedRange(NSRange(location: 2, length: 0))
+        step {
+            editor.stylePopUp.selectItem(withTag: BlockStyle.quote.rawValue)
+            editor.styleChosen(editor.stylePopUp)
+        }
+        #expect(editor.markdown == "> Aside")
+    }
+
+    @Test func joiningLinesKeepsTheFirstLinesKind() {
+        editor.load(markdown: "A> One\nT> Two")
+        textView.setSelectedRange(NSRange(location: 3, length: 0))
+        press(#selector(NSResponder.deleteForward(_:)))
+        #expect(editor.markdown == "A> OneTwo")
+    }
+
+    @Test func copyingAWholeLineWritesItsLetter() {
+        editor.load(markdown: "I> Note")
+        #expect(editor.plainText(for: NSRange(location: 0, length: 4)) == "I> Note")
+    }
+
+    // MARK: - Scene breaks and block lines
+
+    @Test func sceneBreaksAndBlockLinesAreRulesSavedAsWritten() {
+        let markdown = "One\n* * *\nTwo\n***\n{aside}\nInside\n{/aside}\n{blurb, class: tip}\nB\n{/blurb}"
+        editor.load(markdown: markdown)
+        #expect(textView.string == "One\n\u{FFFC}\nTwo\n\u{FFFC}\n\u{FFFC}\nInside\n\u{FFFC}\n\u{FFFC}\nB\n\u{FFFC}")
+        #expect(isDivision(at: 4) && isDivision(at: 10) && isDivision(at: 12) && isDivision(at: 21))
+        #expect(editor.markdown == markdown)
+    }
+
+    @Test func aTypedSceneBreakWaitsForReturn() {
+        type("***")
+        #expect(textView.string == "***")
+        press(#selector(NSResponder.insertNewline(_:)))
+        #expect(isDivision(at: 0))
+        type("Next")
+        #expect(editor.markdown == "***\nNext")
+    }
+
+    @Test func boldItalicStillTypes() {
+        type("***both*** done")
+        #expect(editor.markdown == "***both*** done")
+    }
+
+    @Test func insertSceneBreak() {
+        editor.load(markdown: "One")
+        textView.setSelectedRange(NSRange(location: 3, length: 0))
+        let item = NSMenuItem(title: "", action: #selector(EditorViewController.insertLeanpubDivision(_:)), keyEquivalent: "")
+        item.tag = LeanpubDivision.allCases.firstIndex(of: .sceneBreak)!
+        step { editor.insertLeanpubDivision(item) }
+        #expect(editor.markdown == "One\n* * *")
+    }
+}
