@@ -67,10 +67,10 @@ extension EditorViewController {
             } else if line.style == .paragraph, line.list == nil,
                       Self.hiddenLines.contains(line.text)
                         || (AttributeList(line: line.text) != nil && index + 1 < lines.count
-                            && (lines[index + 1].style == .table || includesText(lines[index + 1], imageFolders: imageFolders))) {
-                // Kept as written, like a comment, and hidden. An included
-                // file shows the caption of the attribute list above it, and
-                // a table takes its widths.
+                            && (lines[index + 1].style == .table || isFigure(lines[index + 1]))) {
+                // Kept as written, like a comment, and hidden. A figure (an
+                // included file too) takes the attributes above it, and a
+                // table its widths.
                 if index + 1 < lines.count, lines[index + 1].style == .table { tableAttributes = AttributeList(line: line.text) }
                 var attributes = line.style.attributes
                 attributes[.paragraphStyle] = HTMLComment.hiddenLineStyle
@@ -112,14 +112,13 @@ extension EditorViewController {
         return text
     }
 
-    /// Whether `line` is only an image whose file is text, which Leanpub
-    /// includes as code.
-    private static func includesText(_ line: Line, imageFolders: [URL]) -> Bool {
+    /// Whether `line` is a figure: only an image (or video, audio or
+    /// included file), which takes the attributes on the line above it.
+    private static func isFigure(_ line: Line) -> Bool {
         guard line.style == .paragraph, line.list == nil else { return false }
         let text = line.text.trimmingCharacters(in: .whitespaces)
         let images = MarkdownImage.images(in: text)
-        guard images.count == 1, images[0].range == 0..<text.utf16.count else { return false }
-        return images[0].image.includedText(in: imageFolders) != nil
+        return images.count == 1 && images[0].range == 0..<text.utf16.count
     }
 
     /// One line's text (and newline, if any), with its emphasis, images and

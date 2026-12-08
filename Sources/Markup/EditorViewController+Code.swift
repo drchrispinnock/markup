@@ -123,6 +123,7 @@ extension EditorViewController {
     @objc func reloadImages(_ sender: Any?) {
         guard !isShowingMarkdown else { return }
         let folders = imageFolders
+        WebImages.shared.forget()
         storage.beginEditing()
         storage.enumerateAttribute(.markdownImage, in: NSRange(location: 0, length: storage.length)) { value, run, _ in
             guard let markdown = value as? String else { return }

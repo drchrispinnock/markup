@@ -399,22 +399,29 @@ extension EditorViewController {
         return (line, attributes)
     }
 
-    /// A paragraph that is an attribute list just above a table, pasted
-    /// (`edit` covering it) or with the caret elsewhere, is hidden and sizes
-    /// the table. Not while being typed, since it would vanish.
+    /// A paragraph that is an attribute list just above a table or a figure
+    /// (an image alone on its line), pasted (`edit` covering it) or with the
+    /// caret elsewhere, is hidden and sizes the table, or sets the figure's
+    /// attributes. Not while being typed, since it would vanish.
     func convertTableAttributeLine(_ line: NSRange, after edit: NSRange? = nil) -> Bool {
         guard line.length > 0, NSMaxRange(line) < storage.length, !isTableLine(line), listItem(at: line) == nil,
               storage.blockStyle(at: line.location) == .paragraph, !startsWithEscapedBrace(line),
-              storage.attribute(.markdownComment, at: line.location, effectiveRange: nil) == nil,
-              isTableLine(lineRange(at: NSMaxRange(line))) else { return false }
+              storage.attribute(.markdownComment, at: line.location, effectiveRange: nil) == nil else { return false }
+        let isAboveTable = isTableLine(lineRange(at: NSMaxRange(line)))
+        guard isAboveTable || isFigureLine(lineRange(at: NSMaxRange(line))) else { return false }
         let contents = contentsRange(of: line)
         let selection = textView.selectedRange()
         let pasted = edit.map { $0.location <= contents.location && NSMaxRange($0) >= NSMaxRange(contents) } ?? false
         guard pasted || selection.location < line.location || selection.location > NSMaxRange(contents) else { return false }
         let text = inlineMarkdown(in: contents)
         guard let attributes = AttributeList(line: text) else { return false }
-        resizeTable(at: NSMaxRange(line), to: attributes)
+        if isAboveTable { resizeTable(at: NSMaxRange(line), to: attributes) }
         replaceCharacters(in: contents, with: Self.hiddenAttributeLine(text, newline: false))
+        if !isAboveTable {
+            // The figure reads its attributes when laid out.
+            textView.layoutManager?.invalidateLayout(forCharacterRange: lineRange(at: contents.location + 2),
+                                                     actualCharacterRange: nil)
+        }
         if selection.location >= NSMaxRange(contents) {
             // After the line, or at its end: the first cell.
             let shift = contents.length - 1
@@ -423,6 +430,16 @@ extension EditorViewController {
                 : NSRange(location: contents.location + 2, length: 0))
         }
         return true
+    }
+
+    /// Whether `line` is a figure: an image alone on it.
+    func isFigureLine(_ line: NSRange) -> Bool {
+        let contents = contentsRange(of: line)
+        var images: [Int] = []
+        storage.enumerateAttribute(.markdownImage, in: contents) { value, run, _ in
+            if value != nil { images += Array(run.location..<NSMaxRange(run)) }
+        }
+        return images.count == 1 && ImageAttachmentCell.isAloneOnLine(at: images[0], in: storage)
     }
 
     /// An attribute list's hidden line, with or without its newline.

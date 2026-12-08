@@ -1184,9 +1184,10 @@ import Testing
         let width = layoutManager.boundingRect(forGlyphRange: NSRange(location: 7, length: 1), in: textView.textContainer!).width
         #expect(width > textView.textContainer!.size.width - 20)
 
-        // Above a picture, or a file not found, an attribute list is text.
-        editor.load(markdown: "{width: 50%}\n![](cats/tom.png)\n{caption: x}\n![](nope.txt)")
-        #expect(storage.string == "{width: 50%}\n\u{FFFC}\n{caption: x}\n\u{FFFC}")
+        // Above a picture, or a file not found, an attribute list is the
+        // figure's, hidden too; above text, it is text.
+        editor.load(markdown: "{width: 50%}\n![](cats/tom.png)\n{caption: x}\n![](nope.txt)\n{caption: y}\nText")
+        #expect(storage.string == "\u{FFFC}\n\u{FFFC}\n\u{FFFC}\n\u{FFFC}\n{caption: y}\nText")
     }
 
     @Test func looksInTheImagesDirectoryThenTheDocumentsFolderThenResourcesThenImagesThenAbove() throws {
