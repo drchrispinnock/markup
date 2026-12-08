@@ -3,6 +3,14 @@
     <channel>
         <title>Markup</title>
         <item>
+            <title>0.5.13</title>
+            <pubDate>Tue, 08 Dec 2026 12:31:03 +0000</pubDate>
+            <sparkle:version>20</sparkle:version>
+            <sparkle:shortVersionString>0.5.13</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/drchrispinnock/markup/releases/download/v0.5.13/Markup-0.5.13.zip" length="3747931" type="application/octet-stream" sparkle:edSignature="F3Ii82kMEaBaTierRhRkpO8XWDwYiwkEqXD9VqVJKV5WiOVBZWoTY1s5zatk9+/cNeSmKKmyPCj1TVqtQAO6DA=="/>
+        </item>
+        <item>
             <title>0.5.12</title>
             <pubDate>Mon, 07 Dec 2026 22:20:06 +0000</pubDate>
             <sparkle:version>19</sparkle:version>
@@ -17,14 +25,6 @@
             <sparkle:shortVersionString>0.5.11</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/drchrispinnock/markup/releases/download/v0.5.11/Markup-0.5.11.zip" length="3729090" type="application/octet-stream" sparkle:edSignature="BN+bEocV/HudZq6AfQbklKtIVTdl8YoKspf3fNzkXCl26jQgb9pS5tD0+TjQiakAc3ozTwz/Zvf1AmHIMHYwAA=="/>
-        </item>
-        <item>
-            <title>0.5.10</title>
-            <pubDate>Sun, 29 Nov 2026 18:45:07 +0000</pubDate>
-            <sparkle:version>17</sparkle:version>
-            <sparkle:shortVersionString>0.5.10</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/drchrispinnock/markup/releases/download/v0.5.10/Markup-0.5.10.zip" length="3704405" type="application/octet-stream" sparkle:edSignature="oG2a3x2QEG+YGmGg5Vadb59fKcgJqxmrzo66RfyofeNPrnHaN4iYLJI99OTdcXi4Sh/YV5LP6AvTKl3ZCeI8AA=="/>
         </item>
     </channel>
 </rss>
