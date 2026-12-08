@@ -89,6 +89,8 @@ extension EditorViewController {
                 // " #" typed at the end of a level 1 heading makes a part.
             } else if convertQuotePrefix(of: line, after: edit) {
                 // A "> " typed at the start of a paragraph starts a quote.
+            } else if convertBraceEscape(of: line, after: edit) {
+                // "\{" typed at the start of a paragraph is a literal "{".
             } else {
                 convertListPrefix(of: line, after: edit)
             }

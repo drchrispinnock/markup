@@ -54,7 +54,7 @@ extension EditorViewController {
     /// division, or a scene break, or a line opening or closing an aside or
     /// blurb), typed or pasted, the division. Returns false if it isn't.
     func convertDivisionLine(_ line: NSRange) -> Bool {
-        guard line.length > 0, listItem(at: line) == nil, !isTableLine(line),
+        guard line.length > 0, listItem(at: line) == nil, !isTableLine(line), !startsWithEscapedBrace(line),
               storage.blockStyle(at: line.location) == .paragraph else { return false }
         let contents = contentsRange(of: line)
         let text = (storage.string as NSString).substring(with: contents)

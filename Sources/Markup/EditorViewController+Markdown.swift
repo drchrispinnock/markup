@@ -83,6 +83,13 @@ extension EditorViewController {
                     attributes[.paragraphStyle] = Self.partParagraphStyle
                 }
                 attributes[.headingAnchor] = line.anchor
+                // "\{" starting a paragraph is a "{" that isn't Markua's.
+                if line.style == .paragraph, line.text.hasPrefix("\\{") {
+                    let rest = inlineText(String(line.text.dropFirst()) + terminator, attributes: attributes,
+                                          imageFolders: imageFolders)
+                    text.append(Self.markingEscapedBrace(rest))
+                    continue
+                }
                 // A line of only comments, and <p> and </p>, is hidden
                 // altogether.
                 let comments = HTMLComment.ranges(in: line.text)
@@ -235,7 +242,7 @@ extension EditorViewController {
                 // stays one.
                 let blockStyle = line.length > 0 ? storage.blockStyle(at: line.location) : .paragraph
                 let style = contents.length > 0 || blockStyle == .quote ? blockStyle : .paragraph
-                var markdownLine = Line(style: style, text: inlineMarkdown(in: contents),
+                var markdownLine = Line(style: style, text: escapingBrace(inlineMarkdown(in: contents), at: contents.location),
                                         anchor: contents.length > 0 ? headingAnchor(in: line) : nil)
                 if style == .quote { markdownLine.quoteKind = storage.quoteKind(at: line.location) }
                 markdownLine.isPart = isPart(line)
@@ -371,9 +378,11 @@ extension EditorViewController {
                         var quote = Line(style: .quote, text: inlineMarkdown(in: segment))
                         quote.quoteKind = storage.quoteKind(at: location)
                         text += MarkdownCodec.markdown(from: [quote])
+                    } else if segment.length > 0, storage.blockStyle(at: location) == .code {
+                        text += markdownText(in: segment)
                     } else {
-                        text += segment.length > 0 && storage.blockStyle(at: location) == .code
-                            ? markdownText(in: segment) : inlineMarkdown(in: segment)
+                        let markdown = inlineMarkdown(in: segment)
+                        text += segment.location == line.location ? escapingBrace(markdown, at: location) : markdown
                     }
                     if newline.location != NSNotFound { text += "\n" }
                     location = newline.location == NSNotFound ? end : NSMaxRange(newline)

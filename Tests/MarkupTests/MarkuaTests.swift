@@ -332,5 +332,35 @@ import Testing
         #expect(textView.string == "See https://a.com ok")
         #expect(editor.markdown == "See <https://a.com> ok")
     }
-}
 
+    // MARK: - Escaped braces
+
+    @Test func anEscapedBraceShowsAsABraceAndSavesEscaped() {
+        let markdown = "\\{mainmatter}\n{mainmatter}\n\\{not *an* attribute} list\n{quiz}\nText \\{x}"
+        editor.load(markdown: markdown)
+        #expect(textView.string == "{mainmatter}\n\u{FFFC}\n{not an attribute} list\n{quiz}\nText \\{x}")
+        #expect(!isDivision(at: 0))
+        #expect(isDivision(at: 13))
+        #expect(storage.attribute(.inlineItalic, at: 20, effectiveRange: nil) != nil)
+        #expect(editor.markdown == markdown)
+    }
+
+    @Test func typingBackslashBraceMakesAnEscapedBrace() {
+        type("\\{mainmatter}")
+        #expect(textView.string == "{mainmatter}")
+        #expect(!isDivision(at: 0))
+        #expect(editor.markdown == "\\{mainmatter}")
+
+        // Deleting it and typing "{" makes a directive.
+        step { textView.setSelectedRange(NSRange(location: 1, length: 0)) }
+        press(#selector(NSResponder.deleteBackward(_:)))
+        type("{")
+        #expect(editor.markdown == "{mainmatter}")
+    }
+
+    @Test func copyingAnEscapedBraceKeepsItsBackslash() {
+        editor.load(markdown: "\\{x} y")
+        #expect(editor.plainText(for: NSRange(location: 0, length: 5)) == "\\{x} y")
+        #expect(editor.plainText(for: NSRange(location: 1, length: 4)) == "x} y")
+    }
+}

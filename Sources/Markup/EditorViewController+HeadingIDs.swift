@@ -75,7 +75,8 @@ extension EditorViewController {
     /// Whether `line` is a paragraph holding only an ID, as typed or pasted
     /// on the line above a heading.
     func anchorLine(_ line: NSRange) -> HeadingAnchor? {
-        guard line.length > 0, listItem(at: line) == nil, storage.blockStyle(at: line.location) == .paragraph else {
+        guard line.length > 0, listItem(at: line) == nil, storage.blockStyle(at: line.location) == .paragraph,
+              !startsWithEscapedBrace(line) else {
             return nil
         }
         return HeadingAnchor(line: (storage.string as NSString).substring(with: contentsRange(of: line)))

@@ -404,7 +404,7 @@ extension EditorViewController {
     /// the table. Not while being typed, since it would vanish.
     func convertTableAttributeLine(_ line: NSRange, after edit: NSRange? = nil) -> Bool {
         guard line.length > 0, NSMaxRange(line) < storage.length, !isTableLine(line), listItem(at: line) == nil,
-              storage.blockStyle(at: line.location) == .paragraph,
+              storage.blockStyle(at: line.location) == .paragraph, !startsWithEscapedBrace(line),
               storage.attribute(.markdownComment, at: line.location, effectiveRange: nil) == nil,
               isTableLine(lineRange(at: NSMaxRange(line))) else { return false }
         let contents = contentsRange(of: line)
