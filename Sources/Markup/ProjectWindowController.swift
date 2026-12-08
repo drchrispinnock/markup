@@ -33,6 +33,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// The project's `bibliography.txt` as last read (`bibliography()`),
     /// likewise.
     var bibliographyOnDisk: Bibliography??
+    /// The words in the project's `dictionary.txt` as last read
+    /// (`dictionaryWords()`), likewise.
+    var dictionaryWordsOnDisk: [String]?
     /// How many files `updateTags(from:)` would change (`outOfDateFileCount`),
     /// until the folder changes.
     var outOfDateFiles: Int?

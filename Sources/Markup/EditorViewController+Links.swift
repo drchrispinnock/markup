@@ -226,6 +226,7 @@ extension EditorViewController {
     /// Right-clicking a link adds Open Link, Change Link… and Remove Link to
     /// the top of the text view's menu, for that link.
     func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
+        addLearnInProjectItem(to: menu, at: charIndex)
         guard !isShowingMarkdown else { return menu }
         addSampleItem(to: menu, at: charIndex)
         addTableWidthsItem(to: menu, at: charIndex)
