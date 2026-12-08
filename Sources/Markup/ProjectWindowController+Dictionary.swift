@@ -5,26 +5,35 @@ import MarkupCore
 /// (`ProjectDictionary`), which its editors accept
 /// (`EditorViewController.applyProjectDictionary()`).
 extension ProjectWindowController {
-    /// The words in the project's `dictionary.txt`; none if there is none.
-    func dictionaryWords() -> [String] {
-        if let read = dictionaryWordsOnDisk { return read }
-        let text = try? String(contentsOf: root.appendingPathComponent(ProjectDictionary.fileName), encoding: .utf8)
-        let words = text.map(ProjectDictionary.words(from:)) ?? []
-        dictionaryWordsOnDisk = words
-        return words
+    /// Where the project's `dictionary.txt` may be: in the project folder,
+    /// or in the one above it, as for a Leanpub book, whose project is its
+    /// `manuscript` folder.
+    var dictionaryURLs: [URL] {
+        let name = ProjectDictionary.fileName
+        return [root.appendingPathComponent(name), root.deletingLastPathComponent().appendingPathComponent(name)]
     }
 
-    /// Adds `word` to `dictionary.txt`, making it if need be, and tells the
+    /// The words in the project's `dictionary.txt` files; none if there are
+    /// none. Read each time, since the folder above isn't watched.
+    func dictionaryWords() -> [String] {
+        let texts = dictionaryURLs.compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+        return ProjectDictionary.words(from: texts.joined(separator: "\n"))
+    }
+
+    /// Adds `word` to `dictionary.txt` (the project folder's, or the one
+    /// above if only that exists), making it if need be, and tells the
     /// editors. Returns false if it couldn't be written.
     @discardableResult
     func addToDictionary(_ word: String) -> Bool {
-        let url = root.appendingPathComponent(ProjectDictionary.fileName)
+        let exists = { (url: URL) in FileManager.default.fileExists(atPath: url.path) }
+        let url = dictionaryURLs.first(where: exists) ?? dictionaryURLs[0]
         let text = try? String(contentsOf: url, encoding: .utf8)
-        guard let added = ProjectDictionary.adding(word, to: text) else { return true }
-        do {
-            try added.write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            return false
+        if let added = ProjectDictionary.adding(word, to: text) {
+            do {
+                try added.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                return false
+            }
         }
         filesChanged()
         return true

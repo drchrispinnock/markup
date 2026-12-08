@@ -84,3 +84,33 @@ import Testing
         #expect(menu.items.isEmpty)
     }
 }
+
+/// A Leanpub book's project is its manuscript folder, and its
+/// dictionary.txt may be in the book's folder above.
+@MainActor
+@Suite(.serialized) struct ProjectDictionaryAboveTests {
+    @Test func theFolderAbovesDictionaryCounts() throws {
+        _ = NSApplication.shared
+        let book = FileManager.default.temporaryDirectory.appendingPathComponent("MarkupBook-\(UUID().uuidString)")
+            .resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: book) }
+        let manuscript = book.appendingPathComponent("manuscript")
+        try FileManager.default.createDirectory(at: manuscript, withIntermediateDirectories: true)
+        try Data("Qwzzlefrob\n".utf8).write(to: book.appendingPathComponent("dictionary.txt"))
+        try Data("Qwzzlefrob and Brnaxolite.\n".utf8).write(to: manuscript.appendingPathComponent("a.md"))
+        let project = ProjectWindowController(root: manuscript)
+        let document = try MarkdownDocument(contentsOf: manuscript.appendingPathComponent("a.md"),
+                                            ofType: "net.daringfireball.markdown")
+        project.show(document)
+        document.editor.applyProjectDictionary()
+        #expect(document.editor.misspelledWord(at: 2) == nil)
+        #expect(document.editor.misspelledWord(at: 17) != nil)
+
+        // Learning a word adds it to that file, not a new one.
+        #expect(project.addToDictionary("Brnaxolite"))
+        #expect(try String(contentsOf: book.appendingPathComponent("dictionary.txt"), encoding: .utf8)
+            == "Qwzzlefrob\nBrnaxolite\n")
+        #expect(!FileManager.default.fileExists(atPath: manuscript.appendingPathComponent("dictionary.txt").path))
+        #expect(document.editor.misspelledWord(at: 17) == nil)
+    }
+}

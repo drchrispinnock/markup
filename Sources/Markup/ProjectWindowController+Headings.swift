@@ -58,7 +58,6 @@ extension ProjectWindowController {
         if projectSearch != nil { scheduleSearchUpdate() }
         variableValuesOnDisk = nil
         bibliographyOnDisk = nil
-        dictionaryWordsOnDisk = nil
         outOfDateFiles = nil
         NotificationCenter.default.post(name: .markupProjectFilesChanged, object: self)
     }
