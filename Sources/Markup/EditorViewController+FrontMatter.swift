@@ -1,8 +1,8 @@
 import AppKit
 import MarkupCore
 
-/// Front matter: the YAML header at the top of a Jekyll, Hugo or Pandoc file
-/// (`MarkdownCodec.frontMatter(in:)`). The formatted view doesn't show it,
+/// Front matter: the YAML header at the top of a Jekyll, Hugo or Pandoc file,
+/// or Markua's settings blocks (`MarkdownCodec.frontMatter(in:)`). The formatted view doesn't show it,
 /// keeping it aside in `frontMatter` and writing it back first when saving,
 /// so nothing formats or converts it. A badge in the header says it is there:
 /// its tooltip shows it, and clicking it switches to the Markdown view, where
@@ -22,11 +22,18 @@ extension EditorViewController {
         frontMatterBadge.isHidden = !shows
         frontMatterBadgeSpacing.isActive = shows
         frontMatterBadge.toolTip = frontMatter.map(Self.frontMatterToolTip)
+        frontMatterBadge.title = frontMatter.map(MarkdownCodec.isMarkuaSettings) == true ? "Settings" : "Front Matter"
     }
 
     /// The front matter's lines between its delimiters, up to a screenful,
     /// and how to edit it.
     static func frontMatterToolTip(_ frontMatter: String) -> String {
+        if MarkdownCodec.isMarkuaSettings(frontMatter) {
+            // Markua's settings: their lines, without the braces.
+            let lines = frontMatter.split(separator: "\n").filter { !["{", "}"].contains($0.trimmingCharacters(in: .whitespaces)) }
+            let shown = lines.prefix(20).joined(separator: "\n") + (lines.count > 20 ? "\n…" : "")
+            return (shown.isEmpty ? "" : shown + "\n\n") + "Click to edit them in the Markdown view."
+        }
         let lines = frontMatter.split(separator: "\n", omittingEmptySubsequences: false).dropFirst().dropLast(
             frontMatter.hasSuffix("\n") ? 2 : 1)
         let shown = lines.prefix(20).joined(separator: "\n") + (lines.count > 20 ? "\n…" : "")

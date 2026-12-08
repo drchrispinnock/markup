@@ -363,4 +363,18 @@ import Testing
         #expect(editor.plainText(for: NSRange(location: 0, length: 5)) == "\\{x} y")
         #expect(editor.plainText(for: NSRange(location: 1, length: 4)) == "x} y")
     }
+
+    // MARK: - Settings
+
+    @Test func settingsAreHiddenBehindTheBadge() {
+        let markdown = "{\nsoft-breaks: break\n}\n\n# One"
+        editor.load(markdown: markdown)
+        #expect(textView.string == "\nOne")
+        #expect(!editor.frontMatterBadge.isHidden)
+        #expect(editor.frontMatterBadge.title == "Settings")
+        #expect(editor.frontMatterBadge.toolTip?.hasPrefix("soft-breaks: break\n\n") == true)
+        #expect(editor.markdown == markdown)
+        editor.load(markdown: "---\ntitle: x\n---\nText")
+        #expect(editor.frontMatterBadge.title == "Front Matter")
+    }
 }

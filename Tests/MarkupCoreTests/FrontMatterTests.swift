@@ -39,3 +39,25 @@ import Testing
         #expect(MarkupTag.updating(markdown: markdown, from: TagSources(variables: ["a": "new"])) == markdown)
     }
 }
+
+/// Markua's settings blocks at the start of a file, kept as front matter.
+struct MarkuaSettingsTests {
+    @Test func settingsBlocksAreFrontMatter() {
+        let markdown = "{\nsoft-breaks: break\ntitle: My Book\n}\n\n{\n  italicize-underlines: true\n}\n\n# One"
+        let lines = MarkdownCodec.lines(fromMarkdown: markdown)
+        #expect(lines.prefix(8).allSatisfy { $0.style == .frontMatter })
+        #expect(lines[8] == Line(style: .paragraph, text: ""))
+        #expect(lines[9].style == .heading1)
+        #expect(MarkdownCodec.markdown(from: lines) == markdown)
+        let split = MarkdownCodec.frontMatter(in: markdown)
+        #expect(split?.frontMatter == "{\nsoft-breaks: break\ntitle: My Book\n}\n\n{\n  italicize-underlines: true\n}\n")
+        #expect(split?.body == "\n# One")
+        #expect(MarkdownCodec.isMarkuaSettings(split!.frontMatter))
+        #expect(MarkdownCodec.frontMatter(in: "{\n\"title\": \"x\",\n\"a\": 1\n}")?.body == "")
+    }
+
+    @Test(arguments: ["{\nnot settings\n}", "{\n}\nText", "Text\n{\na: b\n}", "{\na: b\nno close", "{aside}\nx\n{/aside}"])
+    func otherBracesAreNotSettings(markdown: String) {
+        #expect(MarkdownCodec.frontMatter(in: markdown) == nil)
+    }
+}

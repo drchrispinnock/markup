@@ -104,7 +104,9 @@ public struct CodeFence: Hashable, Sendable {
 ///   next line of "---" or "...", unless the line after the first is blank
 ///   (Pandoc's rule, so a file starting with a horizontal rule isn't taken
 ///   for it). YAML's comments start with "#", so it can't be read as
-///   Markdown.
+///   Markdown. So are Markua's settings (`settingsEnd`): one or more blocks
+///   at the start of the file of a line of "{", `key: value` lines (or
+///   JSON's) and a line of "}", with blank lines between them.
 /// - A heading's ID (`HeadingAnchor`) is `{id: x}`, `{#id: x}` or `{#x}` on
 ///   the line above it, or `{#x}` at its end, but not both: a heading with
 ///   one at its end leaves a line above with an ID as text. The line above
@@ -348,8 +350,38 @@ public enum MarkdownCodec {
         let isDelimiter = { (line: Substring, marks: [String]) in
             marks.contains { line.hasPrefix($0) } && isBlank(line.dropFirst(3))
         }
+        if let end = settingsEnd(in: lines) { return end }
         guard lines.count > 1, isDelimiter(lines[0], ["---"]), !isBlank(lines[1]) else { return nil }
         return lines.indices.dropFirst().first { isDelimiter(lines[$0], ["---", "..."]) }
+    }
+
+    /// The index of the "}" line closing the last of the Markua settings
+    /// blocks `lines` start with, if they do: each a line of "{", lines
+    /// that are blank or hold a `key: value` (JSON's `"key": value,` too),
+    /// and a line of "}", spaces allowed around the braces; blank lines
+    /// between blocks.
+    private static func settingsEnd(in lines: [Substring]) -> Int? {
+        let trimmed = { (line: Substring) in line.trimmingCharacters(in: .whitespaces) }
+        var index = 0
+        var end: Int?
+        while index < lines.count, trimmed(lines[index]) == "{" {
+            guard let close = lines[(index + 1)...].firstIndex(where: { trimmed($0) == "}" }),
+                  lines[(index + 1)..<close].allSatisfy({ trimmed($0).isEmpty || $0.contains(":") }),
+                  lines[(index + 1)..<close].contains(where: { !trimmed($0).isEmpty }) else { break }
+            end = close
+            index = close + 1
+            while index < lines.count, trimmed(lines[index]).isEmpty, index + 1 < lines.count,
+                  lines[(index + 1)...].first(where: { !trimmed($0).isEmpty }).map(trimmed) == "{" {
+                index += 1
+            }
+        }
+        return end
+    }
+
+    /// Whether `frontMatter` (from `frontMatter(in:)`) is Markua's settings
+    /// rather than YAML.
+    public static func isMarkuaSettings(_ frontMatter: String) -> Bool {
+        frontMatter.trimmingCharacters(in: .whitespaces).hasPrefix("{")
     }
 
     /// The index of the line that closes a code block opened by `fence` on
