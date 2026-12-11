@@ -85,11 +85,11 @@ import Testing
     }
 }
 
-/// A Leanpub book's project is its manuscript folder, and its
-/// dictionary.txt may be in the book's folder above.
+/// Only the project folder's dictionary.txt counts: a Leanpub book's
+/// project is its manuscript folder, and the folder above isn't Leanpub's.
 @MainActor
 @Suite(.serialized) struct ProjectDictionaryAboveTests {
-    @Test func theFolderAbovesDictionaryCounts() throws {
+    @Test func theFolderAbovesDictionaryDoesntCount() throws {
         _ = NSApplication.shared
         let book = FileManager.default.temporaryDirectory.appendingPathComponent("MarkupBook-\(UUID().uuidString)")
             .resolvingSymlinksInPath()
@@ -103,14 +103,13 @@ import Testing
                                             ofType: "net.daringfireball.markdown")
         project.show(document)
         document.editor.applyProjectDictionary()
-        #expect(document.editor.misspelledWord(at: 2) == nil)
-        #expect(document.editor.misspelledWord(at: 17) != nil)
+        #expect(document.editor.misspelledWord(at: 2) != nil)
 
-        // Learning a word adds it to that file, not a new one.
+        // Learning a word makes the project folder's file.
         #expect(project.addToDictionary("Brnaxolite"))
+        #expect(try String(contentsOf: manuscript.appendingPathComponent("dictionary.txt"), encoding: .utf8)
+            == "Brnaxolite\n")
         #expect(try String(contentsOf: book.appendingPathComponent("dictionary.txt"), encoding: .utf8)
-            == "Qwzzlefrob\nBrnaxolite\n")
-        #expect(!FileManager.default.fileExists(atPath: manuscript.appendingPathComponent("dictionary.txt").path))
-        #expect(document.editor.misspelledWord(at: 17) == nil)
+            == "Qwzzlefrob\n")
     }
 }
