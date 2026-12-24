@@ -106,6 +106,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
     /// The document being edited. It owns this controller.
     weak var document: MarkdownDocument?
 
+    /// The words of the project's `dictionary.txt` that the spelling checker
+    /// was last told to accept (`applyProjectDictionary()`).
+    var projectDictionaryWords: [String] = []
+
     /// The IDs of the headings, with their text, as the last link check
     /// found them (`checkLinks`).
     var headingTitles: [String: String] = [:]
@@ -318,6 +322,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
     override func viewDidAppear() {
         super.viewDidAppear()
         updateTags()
+        applyProjectDictionary()
         checkProjectIsUpToDate()
         scheduleLinkCheck(afterEdit: false)
     }
@@ -326,6 +331,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSTextSt
         guard let project = notification.object as? ProjectWindowController, project === document?.project else { return }
         // variables.txt may have changed.
         updateTags()
+        applyProjectDictionary()
         checkProjectIsUpToDate()
         scheduleLinkCheck(afterEdit: false)
     }
