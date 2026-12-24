@@ -1013,6 +1013,22 @@ import Testing
         #expect(document.editor.markdown.hasSuffix("{backmatter}\n"))
     }
 
+    /// Variables and citations print as the text around them, unshaded.
+    @Test func printsVariablesAsText() throws {
+        let tag = "<!-- MARKUPTAG d-->/etc<!-- ENDMARKUPTAG -->"
+        document.editor.load(markdown: "Go to \(tag)\(tag) **now \(tag)** <!-- MARKUPBIBTAG R-1 -->[1]<!-- ENDMARKUPBIBTAG -->.\n\n# In \(tag)\n")
+        let printed = try printedText()
+        #expect(printed.string == "Go to /etc/etc now /etc [1].\n\nIn /etc\n")
+        printed.enumerateAttributes(in: NSRange(location: 0, length: printed.length)) { attributes, _, _ in
+            #expect(attributes[.attachment] == nil && attributes[.markupTag] == nil && attributes[.backgroundColor] == nil)
+        }
+        func font(_ index: Int) -> NSFont? { printed.attribute(.font, at: index, effectiveRange: nil) as? NSFont }
+        #expect(font(0) == font(6))
+        #expect(font(15) == font(19))
+        #expect(font(15) != font(0))
+        #expect(font(30) == font(33))
+    }
+
     @Test func printsUnsavedEdits() throws {
         editor.textView.setSelectedRange(NSRange(location: 5, length: 0))
         editor.textView.insertText("!", replacementRange: editor.textView.selectedRange())

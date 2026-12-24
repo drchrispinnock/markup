@@ -126,7 +126,7 @@ Markup > Check for Updates uses Sparkle (a package dependency; its tools, such a
 
 ### Printing
 
-File > Print (`MarkdownDocument+Printing.swift`) prints the document formatted, whichever view the window is in. It builds a separate text view from the document's current Markdown with `formattedText(fromMarkdown:)`, the same conversion `load(markdown:)` uses, less the lines shown as labelled rules (`withoutDivisions`: Leanpub divisions, and those opening and closing asides, blurbs and blockquotes); a scene break prints as centred asterisks. The view is as wide as the page between the margins, and has the light (aqua) appearance so text prints dark in dark mode.
+File > Print (`MarkdownDocument+Printing.swift`) prints the document formatted, whichever view the window is in. It builds a separate text view from the document's current Markdown with `formattedText(fromMarkdown:)`, the same conversion `load(markdown:)` uses, less the lines shown as labelled rules (`withoutDivisions`: Leanpub divisions, and those opening and closing asides, blurbs and blockquotes); a scene break prints as centred asterisks. Variables and citations print as ordinary text, unshaded (`withTagsAsText`). The view is as wide as the page between the margins, and has the light (aqua) appearance so text prints dark in dark mode.
 
 ### Markdown view
 

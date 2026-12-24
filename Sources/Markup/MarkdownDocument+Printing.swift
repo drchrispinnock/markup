@@ -46,7 +46,8 @@ extension MarkdownDocument {
 
         textView.textStorage?.setAttributedString(
             plainText ? NSAttributedString(string: markdown, attributes: EditorViewController.markdownAttributes)
-                      : withoutDivisions(EditorViewController.formattedText(fromMarkdown: markdown, imageFolders: imageFolders)))
+                      : withTagsAsText(withoutDivisions(
+                          EditorViewController.formattedText(fromMarkdown: markdown, imageFolders: imageFolders))))
         textView.layoutManager?.ensureLayout(for: textView.textContainer!)
         textView.sizeToFit()
         return textView
@@ -83,6 +84,23 @@ extension MarkdownDocument {
             }
             text.deleteCharacters(in: line)
         }
+        return text
+    }
+
+    /// The text with each variable's and citation's value as ordinary text,
+    /// in the style of the text around it, without the editor's shading.
+    private static func withTagsAsText(_ formatted: NSAttributedString) -> NSAttributedString {
+        let text = NSMutableAttributedString(attributedString: formatted)
+        var tags: [(range: NSRange, value: NSAttributedString)] = []
+        // By attachment, as adjacent identical tags make one run of tags.
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard value != nil,
+                  let tag = text.attribute(.markupTag, at: range.location, effectiveRange: nil) as? MarkupTag else { return }
+            var attributes = text.attributes(at: range.location, effectiveRange: nil)
+            for key in [.attachment, .markupTag, .toolTip] as [NSAttributedString.Key] { attributes[key] = nil }
+            tags.append((range, NSAttributedString(string: tag.value, attributes: attributes)))
+        }
+        for tag in tags.reversed() { text.replaceCharacters(in: tag.range, with: tag.value) }
         return text
     }
 }
