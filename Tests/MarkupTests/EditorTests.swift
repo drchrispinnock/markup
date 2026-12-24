@@ -1004,6 +1004,15 @@ import Testing
         #expect(try printedText().string == "Title\n\nSome text.\n\n\u{FFFC}one\n\u{FFFC}done\n")
     }
 
+    /// Leanpub's divisions and the like are instructions, not text.
+    @Test func leavesOutDivisions() throws {
+        document.editor.load(markdown: "{mainmatter}\n\n# One\n\n{pagebreak}\n\nText.\n\n{aside}\nNote.\n{/aside}\n\n* * *\n\nEnd.\n\n{backmatter}\n")
+        let printed = try printedText()
+        #expect(printed.string == "One\n\nText.\n\nNote.\n\n* * *\n\nEnd.\n\n")
+        #expect(document.editor.markdown.hasPrefix("{mainmatter}\n"))
+        #expect(document.editor.markdown.hasSuffix("{backmatter}\n"))
+    }
+
     @Test func printsUnsavedEdits() throws {
         editor.textView.setSelectedRange(NSRange(location: 5, length: 0))
         editor.textView.insertText("!", replacementRange: editor.textView.selectedRange())

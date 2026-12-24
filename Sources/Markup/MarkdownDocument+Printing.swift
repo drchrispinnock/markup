@@ -1,4 +1,5 @@
 import AppKit
+import MarkupCore
 
 /// File > Print prints the document formatted, as the editor shows it,
 /// whichever view the window is in. Plain text prints as it is.
@@ -45,9 +46,43 @@ extension MarkdownDocument {
 
         textView.textStorage?.setAttributedString(
             plainText ? NSAttributedString(string: markdown, attributes: EditorViewController.markdownAttributes)
-                      : EditorViewController.formattedText(fromMarkdown: markdown, imageFolders: imageFolders))
+                      : withoutDivisions(EditorViewController.formattedText(fromMarkdown: markdown, imageFolders: imageFolders)))
         textView.layoutManager?.ensureLayout(for: textView.textContainer!)
         textView.sizeToFit()
         return textView
+    }
+
+    /// The text without the lines shown as labelled rules (Leanpub's
+    /// divisions, and the lines opening and closing asides, blurbs and blockquotes),
+    /// which are instructions, not text. A scene break is part of the book,
+    /// so it prints, as centred asterisks.
+    private static func withoutDivisions(_ formatted: NSAttributedString) -> NSAttributedString {
+        let text = NSMutableAttributedString(attributedString: formatted)
+        var divisions: [(range: NSRange, isSceneBreak: Bool)] = []
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard let cell = (value as? NSTextAttachment)?.attachmentCell as? DivisionAttachmentCell else { return }
+            divisions.append((range, cell.label == LeanpubDivision.sceneBreak.title.uppercased()))
+        }
+        // From the end, so that the ranges before stay right.
+        for division in divisions.reversed() {
+            if division.isSceneBreak {
+                var attributes = BlockStyle.paragraph.attributes
+                let style = NSMutableParagraphStyle()
+                style.setParagraphStyle(attributes[.paragraphStyle] as? NSParagraphStyle ?? .default)
+                style.alignment = .center
+                attributes[.paragraphStyle] = style
+                text.replaceCharacters(in: division.range, with: NSAttributedString(string: "* * *", attributes: attributes))
+                continue
+            }
+            var line = (text.string as NSString).lineRange(for: division.range)
+            // Of the blank lines above and below it, one is enough.
+            let string = text.string as NSString
+            let isAfterBlank = line.location == 0 || string.substring(to: line.location).hasSuffix("\n\n")
+            if isAfterBlank, NSMaxRange(line) < string.length, string.character(at: NSMaxRange(line)) == 0x0A {
+                line.length += 1
+            }
+            text.deleteCharacters(in: line)
+        }
+        return text
     }
 }
